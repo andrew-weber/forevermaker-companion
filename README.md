@@ -1,6 +1,6 @@
 # ForeverMaker companion
 
-A command-line program that signs this computer in and sends finished quests from the game to the ForeverMaker website. Download and watch come later.
+A command-line program that signs this computer in and moves ForeverMaker quests between the game and the website.
 
 ```sh
 go test ./...
@@ -8,6 +8,7 @@ go run ./cmd/forevermaker setup --wow ~/Games/wow
 go run ./cmd/forevermaker login
 go run ./cmd/forevermaker whoami
 go run ./cmd/forevermaker upload
+go run ./cmd/forevermaker download
 go run ./cmd/forevermaker watch
 go run ./cmd/forevermaker logout
 ```
@@ -18,4 +19,6 @@ go run ./cmd/forevermaker logout
 
 `upload` skips a character file whose bytes were already accepted for this sign-in and website. A changed file is sent again. The record is `uploads.json` beside the session, and it stores hashes rather than the session itself.
 
-`watch` keeps looking at that folder and uploads a character file when its bytes change. Stop it with Ctrl+C. Download is later.
+`download` reads the quests this account accepted on the website and writes them into the addon's `InboxData.lua`. A `/reload` loads that file into the quest log.
+
+`watch` keeps looking at that folder and uploads a character file when its bytes change. It also writes accepted quests into the addon when it starts, every five minutes, and when you press R in that terminal. Stop it with Ctrl+C.
