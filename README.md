@@ -21,4 +21,16 @@ go run ./cmd/forevermaker logout
 
 `download` reads the quests this account accepted on the website and writes them into the addon's `InboxData.lua`. A `/reload` loads that file into the quest log.
 
-`watch` keeps looking at that folder and uploads a character file when its bytes change. It also writes accepted quests into the addon when it starts, every five minutes, and when you press R in that terminal. Stop it with Ctrl+C.
+`watch` keeps looking at that folder and uploads a character file when its bytes change. It also writes accepted quests into the addon when it starts, every five minutes, and when R is pressed in that terminal. Stop it with Ctrl+C.
+
+`forevermaker --version` prints `dev` for a local build. A GitHub release build prints the tag, such as `v0.1.0`.
+
+`forevermaker update` downloads the latest public release for this computer, checks it against `SHA256SUMS`, and replaces the program you ran. A build that is already current is left in place. A local `dev` build is replaced by the release. This works once the repository is public.
+
+## Releases
+
+A merge to `main` tags the next patch version and builds the companion. The first release is `v0.1.0`. The one after `v0.1.0` is `v0.1.1`. The workflow tests, then cross-compiles one file for Linux, Mac, and Windows (`amd64` and `arm64`). It attaches those files and `SHA256SUMS` to a GitHub Release, and the release creates the tag.
+
+The repository stays private, so those files are only available to people who can read it. The same release becomes a public download when the repository is made public. No second build is required.
+
+Pushing a tag shaped like `v1.2.3` yourself still builds that exact version. Pull requests run tests only. The workflow is `.github/workflows/release.yml`.
