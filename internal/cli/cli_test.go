@@ -337,7 +337,7 @@ func TestHelpNamesTheSignInCommands(t *testing.T) {
 	}
 
 	text := output.String()
-	for _, word := range []string{"setup", "login", "whoami", "upload", "watch", "logout", "https://forevermaker.xyz"} {
+	for _, word := range []string{"setup", "login", "whoami", "upload", "download", "watch", "logout", "https://forevermaker.xyz"} {
 		if !strings.Contains(text, word) {
 			t.Fatalf("help missing %s:\n%s", word, text)
 		}

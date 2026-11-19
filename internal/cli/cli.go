@@ -56,6 +56,7 @@ func Run(args []string, stdout, stderr io.Writer, dir string, open auth.Opener) 
 	root.AddCommand(loginCommand(dir, &origin, stdout, open))
 	root.AddCommand(whoamiCommand(dir, &origin, stdout))
 	root.AddCommand(uploadCommand(dir, &origin, stdout))
+	root.AddCommand(downloadCommand(dir, &origin, stdout))
 	root.AddCommand(watchCommand(dir, &origin, stdout))
 	root.AddCommand(logoutCommand(dir, stdout))
 	root.SetArgs(args)
@@ -214,6 +215,48 @@ func uploadSaves(folder string, args []string) ([]upload.Save, error) {
 	return upload.CharacterFiles(folder)
 }
 
+func downloadCommand(dir string, origin *string, stdout io.Writer) *cobra.Command {
+	var folder string
+	command := &cobra.Command{
+		Use:   "download",
+		Short: "Write accepted quests into the addon",
+		Long: `Read the quests this account accepted on the website and write them into the ForeverMaker addon.
+
+A /reload loads that file into the quest log. The World of Warcraft folder comes from setup.`,
+		Example: "forevermaker download",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if folder != "" {
+				if err := upload.SaveGame(folder); err != nil {
+					return err
+				}
+			} else {
+				saved, err := upload.LoadGame()
+				if err == upload.ErrNoFolder {
+					fmt.Fprintln(stdout, "No World of Warcraft folder is saved. Run forevermaker setup --wow.")
+					return nil
+				}
+
+				if err != nil {
+					return err
+				}
+
+				folder = saved
+			}
+
+			err := upload.Download(cmd.Context(), *origin, dir, folder, stdout)
+			if err == auth.ErrNotSignedIn {
+				fmt.Fprintln(stdout, "You are not authenticated.")
+				return nil
+			}
+
+			return err
+		},
+	}
+	command.Flags().StringVar(&folder, "wow", "", "World of Warcraft folder")
+
+	return command
+}
+
 func watchCommand(dir string, origin *string, stdout io.Writer) *cobra.Command {
 	var folder string
 	command := &cobra.Command{
@@ -221,7 +264,7 @@ func watchCommand(dir string, origin *string, stdout io.Writer) *cobra.Command {
 		Short: "Upload character files when they change",
 		Long: `Watch the World of Warcraft folder and send a character file when its bytes change.
 
-The folder comes from setup. Stop with Ctrl+C. Download is later, because a file written while the game is open is replaced on logout.`,
+Accepted quests are written into the addon when watch starts, every five minutes, and when you press R in this terminal. A /reload loads that file. Stop with Ctrl+C.`,
 		Example: "forevermaker watch",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if folder != "" {
@@ -245,7 +288,13 @@ The folder comes from setup. Stop with Ctrl+C. Download is later, because a file
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
 
-			err := upload.Watch(ctx, *origin, dir, folder, 2*time.Second, stdout)
+			restore, err := upload.PrepareKeys(os.Stdin)
+			if err != nil {
+				return err
+			}
+			defer restore()
+
+			err = upload.Watch(ctx, *origin, dir, folder, 2*time.Second, os.Stdin, stdout)
 			if err == auth.ErrNotSignedIn {
 				fmt.Fprintln(stdout, "You are not authenticated.")
 				return nil
