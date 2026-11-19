@@ -24,13 +24,8 @@ go run ./cmd/forevermaker logout
 
 ## Releases
 
-GitHub Actions builds the companion when a version tag is pushed. The workflow tests, then cross-compiles one file for Linux, Mac, and Windows (`amd64` and `arm64`). It attaches those files and `SHA256SUMS` to a GitHub Release for that tag.
+A merge to `main` tags the next patch version and builds the companion. The first release is `v0.1.0`. The one after `v0.1.0` is `v0.1.1`. The workflow tests, then cross-compiles one file for Linux, Mac, and Windows (`amd64` and `arm64`). It attaches those files and `SHA256SUMS` to a GitHub Release, and the release creates the tag.
 
 The repository stays private, so those files are only available to people who can read it. The same release becomes a public download when the repository is made public. No second build is required.
 
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-The tag must look like `v1.2.3`. The workflow is `.github/workflows/release.yml`. Pull requests and pushes to `main` run tests only.
+Pushing a tag shaped like `v1.2.3` yourself still builds that exact version. Pull requests run tests only. The workflow is `.github/workflows/release.yml`.
