@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"forevermaker.local/companion/internal/auth"
+	"forevermaker.local/companion/internal/upload"
 	"github.com/spf13/cobra"
 )
 
@@ -29,12 +30,16 @@ func Run(args []string, stdout, stderr io.Writer, dir string, open auth.Opener) 
 	origin := publicOrigin
 	if env := os.Getenv("FOREVERMAKER_ORIGIN"); env != "" {
 		origin = env
+	} else if saved, err := upload.LoadSite(); err != nil {
+		return err
+	} else if saved != "" {
+		origin = saved
 	}
 
 	root := &cobra.Command{
 		Use:           "forevermaker",
 		Short:         "Move ForeverMaker quests between the game and the website",
-		Long:          "forevermaker signs this computer in to the ForeverMaker website. Upload and download come later.",
+		Long:          "forevermaker signs this computer in and sends finished quests from the game to the website.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{
@@ -45,12 +50,68 @@ func Run(args []string, stdout, stderr io.Writer, dir string, open auth.Opener) 
 	root.SetErr(stderr)
 	root.PersistentFlags().StringVar(&origin, "origin", origin, "Website address. Defaults to https://forevermaker.xyz")
 
+	root.AddCommand(setupCommand(stdout))
 	root.AddCommand(loginCommand(dir, &origin, stdout, open))
 	root.AddCommand(whoamiCommand(dir, &origin, stdout))
+	root.AddCommand(uploadCommand(dir, &origin, stdout))
 	root.AddCommand(logoutCommand(dir, stdout))
 	root.SetArgs(args)
 
 	return root.ExecuteContext(context.Background())
+}
+
+func setupCommand(stdout io.Writer) *cobra.Command {
+	var folder string
+	var site string
+	command := &cobra.Command{
+		Use:   "setup",
+		Short: "Save the game folder and the website",
+		Long: `Save the World of Warcraft folder, the website, or both beside the session.
+
+That directory is %AppData%\forevermaker on Windows, ~/Library/Application Support/forevermaker on Mac, and ~/.config/forevermaker on Linux. Either flag can be set on its own. Upload needs a saved World of Warcraft folder.`,
+		Example: "forevermaker setup --wow ~/Games/wow\nforevermaker setup --url http://localhost:3000",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !cmd.Flags().Changed("wow") && !cmd.Flags().Changed("url") {
+				fmt.Fprintln(stdout, "Pass --wow, --url, or both.")
+				return nil
+			}
+
+			var game *string
+			var website *string
+			if cmd.Flags().Changed("wow") {
+				game = &folder
+			}
+
+			if cmd.Flags().Changed("url") {
+				website = &site
+			}
+
+			savedFolder, savedSite, err := upload.Update(game, website)
+			if err != nil {
+				return err
+			}
+
+			path, err := upload.ConfigPath()
+			if err != nil {
+				return err
+			}
+
+			fmt.Fprintf(stdout, "Saved %s\n", path)
+			if savedFolder != "" {
+				fmt.Fprintf(stdout, "World of Warcraft: %s\n", savedFolder)
+			}
+
+			if savedSite != "" {
+				fmt.Fprintf(stdout, "Website: %s\n", savedSite)
+			}
+
+			return nil
+		},
+	}
+	command.Flags().StringVar(&folder, "wow", "", "World of Warcraft folder")
+	command.Flags().StringVar(&site, "url", publicOrigin, "Website address")
+
+	return command
 }
 
 func loginCommand(dir string, origin *string, stdout io.Writer, open auth.Opener) *cobra.Command {
@@ -87,6 +148,67 @@ func whoamiCommand(dir string, origin *string, stdout io.Writer) *cobra.Command 
 			return err
 		},
 	}
+}
+
+func uploadCommand(dir string, origin *string, stdout io.Writer) *cobra.Command {
+	var folder string
+	command := &cobra.Command{
+		Use:   "upload [file]",
+		Short: "Send finished quests from the game to the website",
+		Long: `Read each character's ForeverMaker.lua and send it to the website.
+
+The World of Warcraft folder comes from setup. A character file can be named instead. A file already accepted for this sign-in and website is left unchanged until its bytes change.`,
+		Example: "forevermaker upload --wow ~/Games/wow",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			saves, err := uploadSaves(folder, args)
+			if err == upload.ErrNoFolder {
+				fmt.Fprintln(stdout, "No World of Warcraft folder is saved. Run forevermaker setup --wow.")
+				return nil
+			}
+
+			if err != nil {
+				return err
+			}
+
+			err = upload.Send(cmd.Context(), *origin, dir, saves, stdout)
+			if err == auth.ErrNotSignedIn {
+				fmt.Fprintln(stdout, "You are not authenticated.")
+				return nil
+			}
+
+			return err
+		},
+	}
+	command.Flags().StringVar(&folder, "wow", "", "World of Warcraft folder")
+
+	return command
+}
+
+func uploadSaves(folder string, args []string) ([]upload.Save, error) {
+	if len(args) == 1 {
+		save, err := upload.OneFile(args[0])
+		if err != nil {
+			return nil, err
+		}
+
+		return []upload.Save{save}, nil
+	}
+
+	if folder != "" {
+		if err := upload.SaveGame(folder); err != nil {
+			return nil, err
+		}
+	} else {
+		saved, err := upload.LoadGame()
+		if err != nil {
+			return nil, err
+		}
+
+		folder = saved
+	}
+
+	return upload.CharacterFiles(folder)
 }
 
 func logoutCommand(dir string, stdout io.Writer) *cobra.Command {
