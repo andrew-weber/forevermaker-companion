@@ -18,6 +18,22 @@ import (
 	"forevermaker.local/companion/internal/auth"
 )
 
+func TestVersion(t *testing.T) {
+	t.Setenv("FOREVERMAKER_CONFIG", filepath.Join(t.TempDir(), "config"))
+	previous := version
+	version = "v0.1.0"
+	t.Cleanup(func() { version = previous })
+
+	var output bytes.Buffer
+	if err := Run([]string{"--version"}, &output, &output, t.TempDir(), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if output.String() != "forevermaker version v0.1.0\n" {
+		t.Fatalf("version: %q", output.String())
+	}
+}
+
 func TestLoginThenWhoami(t *testing.T) {
 	t.Setenv("FOREVERMAKER_CONFIG", filepath.Join(t.TempDir(), "config"))
 	token := strings.Repeat("a", 43)

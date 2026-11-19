@@ -16,6 +16,10 @@ import (
 // publicOrigin is the website a player reaches with no extra flag.
 const publicOrigin = "https://forevermaker.xyz"
 
+// version is the release tag. Local builds stay "dev".
+// A release build sets it with -X forevermaker.local/companion/internal/cli.version.
+var version = "dev"
+
 // Run executes the companion command line.
 // dir is the session directory. An empty dir uses the per-user config directory.
 // open replaces the system browser. A nil open uses the system browser.
@@ -42,6 +46,7 @@ func Run(args []string, stdout, stderr io.Writer, dir string, open auth.Opener) 
 		Use:           "forevermaker",
 		Short:         "Move ForeverMaker quests between the game and the website",
 		Long:          "forevermaker signs this computer in and sends finished quests from the game to the website.",
+		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{

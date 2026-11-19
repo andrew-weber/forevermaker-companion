@@ -19,3 +19,18 @@ go run ./cmd/forevermaker logout
 `upload` skips a character file whose bytes were already accepted for this sign-in and website. A changed file is sent again. The record is `uploads.json` beside the session, and it stores hashes rather than the session itself.
 
 `watch` keeps looking at that folder and uploads a character file when its bytes change. Stop it with Ctrl+C. Download is later.
+
+`forevermaker --version` prints `dev` for a local build. A GitHub release build prints the tag, such as `v0.1.0`.
+
+## Releases
+
+GitHub Actions builds the companion when a version tag is pushed. The workflow tests, then cross-compiles one file for Linux, Mac, and Windows (`amd64` and `arm64`). It attaches those files and `SHA256SUMS` to a GitHub Release for that tag.
+
+The repository stays private, so those files are only available to people who can read it. The same release becomes a public download when the repository is made public. No second build is required.
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The tag must look like `v1.2.3`. The workflow is `.github/workflows/release.yml`. Pull requests and pushes to `main` run tests only.
