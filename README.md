@@ -22,6 +22,8 @@ go run ./cmd/forevermaker logout
 
 `forevermaker --version` prints `dev` for a local build. A GitHub release build prints the tag, such as `v0.1.0`.
 
+`forevermaker update` downloads the latest public release for this computer, checks it against `SHA256SUMS`, and replaces the program you ran. A build that is already current is left in place. A local `dev` build is replaced by the release. This works once the repository is public.
+
 ## Releases
 
 A merge to `main` tags the next patch version and builds the companion. The first release is `v0.1.0`. The one after `v0.1.0` is `v0.1.1`. The workflow tests, then cross-compiles one file for Linux, Mac, and Windows (`amd64` and `arm64`). It attaches those files and `SHA256SUMS` to a GitHub Release, and the release creates the tag.

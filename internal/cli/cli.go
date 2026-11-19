@@ -6,9 +6,11 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"time"
 
 	"forevermaker.local/companion/internal/auth"
+	"forevermaker.local/companion/internal/update"
 	"forevermaker.local/companion/internal/upload"
 	"github.com/spf13/cobra"
 )
@@ -63,6 +65,7 @@ func Run(args []string, stdout, stderr io.Writer, dir string, open auth.Opener) 
 	root.AddCommand(uploadCommand(dir, &origin, stdout))
 	root.AddCommand(watchCommand(dir, &origin, stdout))
 	root.AddCommand(logoutCommand(dir, stdout))
+	root.AddCommand(updateCommand(stdout))
 	root.SetArgs(args)
 
 	return root.ExecuteContext(context.Background())
@@ -262,6 +265,17 @@ The folder comes from setup. Stop with Ctrl+C. Download is later, because a file
 	command.Flags().StringVar(&folder, "wow", "", "World of Warcraft folder")
 
 	return command
+}
+
+func updateCommand(stdout io.Writer) *cobra.Command {
+	return &cobra.Command{
+		Use:   "update",
+		Short: "Replace this program with the latest release",
+		Long:  "Download the latest release for this computer and replace this program. A build that is already current is left in place.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return update.Apply(cmd.Context(), version, runtime.GOOS, runtime.GOARCH, stdout)
+		},
+	}
 }
 
 func logoutCommand(dir string, stdout io.Writer) *cobra.Command {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,11 +12,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"forevermaker.local/companion/internal/auth"
+	"forevermaker.local/companion/internal/update"
 )
 
 func TestVersion(t *testing.T) {
@@ -31,6 +34,70 @@ func TestVersion(t *testing.T) {
 
 	if output.String() != "forevermaker version v0.1.0\n" {
 		t.Fatalf("version: %q", output.String())
+	}
+}
+
+func TestUpdateCommand(t *testing.T) {
+	t.Setenv("FOREVERMAKER_CONFIG", filepath.Join(t.TempDir(), "config"))
+	payload := []byte("released-program")
+	program := filepath.Join(t.TempDir(), "forevermaker")
+	if err := os.WriteFile(program, []byte("old-program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	sum := sha256.Sum256(payload)
+	name := "forevermaker-" + runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tag_name": "v0.1.1",
+				"assets": []map[string]string{
+					{"name": name, "browser_download_url": "http://" + r.Host + "/file"},
+					{"name": "SHA256SUMS", "browser_download_url": "http://" + r.Host + "/sums"},
+				},
+			})
+		case "/file":
+			_, _ = w.Write(payload)
+		case "/sums":
+			_, _ = io.WriteString(w, hex.EncodeToString(sum[:])+"  "+name+"\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	previousURL := update.ReleaseURL
+	previousPath := update.ProgramPath
+	previousVersion := version
+	update.ReleaseURL = server.URL + "/latest"
+	update.ProgramPath = program
+	version = "v0.1.0"
+	t.Cleanup(func() {
+		update.ReleaseURL = previousURL
+		update.ProgramPath = previousPath
+		version = previousVersion
+	})
+
+	var output bytes.Buffer
+	if err := Run([]string{"update"}, &output, &output, t.TempDir(), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(output.String(), "Updated this program to v0.1.1.") {
+		t.Fatalf("output: %q", output.String())
+	}
+
+	got, err := os.ReadFile(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(got) != string(payload) {
+		t.Fatalf("program: %q", got)
 	}
 }
 
