@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"time"
 
 	"forevermaker.local/companion/internal/auth"
 	"forevermaker.local/companion/internal/upload"
@@ -54,6 +56,7 @@ func Run(args []string, stdout, stderr io.Writer, dir string, open auth.Opener) 
 	root.AddCommand(loginCommand(dir, &origin, stdout, open))
 	root.AddCommand(whoamiCommand(dir, &origin, stdout))
 	root.AddCommand(uploadCommand(dir, &origin, stdout))
+	root.AddCommand(watchCommand(dir, &origin, stdout))
 	root.AddCommand(logoutCommand(dir, stdout))
 	root.SetArgs(args)
 
@@ -209,6 +212,51 @@ func uploadSaves(folder string, args []string) ([]upload.Save, error) {
 	}
 
 	return upload.CharacterFiles(folder)
+}
+
+func watchCommand(dir string, origin *string, stdout io.Writer) *cobra.Command {
+	var folder string
+	command := &cobra.Command{
+		Use:   "watch",
+		Short: "Upload character files when they change",
+		Long: `Watch the World of Warcraft folder and send a character file when its bytes change.
+
+The folder comes from setup. Stop with Ctrl+C. Download is later, because a file written while the game is open is replaced on logout.`,
+		Example: "forevermaker watch",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if folder != "" {
+				if err := upload.SaveGame(folder); err != nil {
+					return err
+				}
+			} else {
+				saved, err := upload.LoadGame()
+				if err == upload.ErrNoFolder {
+					fmt.Fprintln(stdout, "No World of Warcraft folder is saved. Run forevermaker setup --wow.")
+					return nil
+				}
+
+				if err != nil {
+					return err
+				}
+
+				folder = saved
+			}
+
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stop()
+
+			err := upload.Watch(ctx, *origin, dir, folder, 2*time.Second, stdout)
+			if err == auth.ErrNotSignedIn {
+				fmt.Fprintln(stdout, "You are not authenticated.")
+				return nil
+			}
+
+			return err
+		},
+	}
+	command.Flags().StringVar(&folder, "wow", "", "World of Warcraft folder")
+
+	return command
 }
 
 func logoutCommand(dir string, stdout io.Writer) *cobra.Command {

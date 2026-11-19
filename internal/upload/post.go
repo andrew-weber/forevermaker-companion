@@ -21,6 +21,10 @@ type result struct {
 
 // Send posts each character file with the saved session.
 func Send(ctx context.Context, origin, dir string, saves []Save, stdout io.Writer) error {
+	return deliver(ctx, origin, dir, saves, stdout, true)
+}
+
+func deliver(ctx context.Context, origin, dir string, saves []Save, stdout io.Writer, announce bool) error {
 	site, err := auth.ParseOrigin(origin)
 	if err != nil {
 		return err
@@ -36,7 +40,10 @@ func Send(ctx context.Context, origin, dir string, saves []Save, stdout io.Write
 	}
 
 	if len(saves) == 0 {
-		fmt.Fprintln(stdout, "No character files were found.")
+		if announce {
+			fmt.Fprintln(stdout, "No character files were found.")
+		}
+
 		return nil
 	}
 
@@ -61,7 +68,7 @@ func Send(ctx context.Context, origin, dir string, saves []Save, stdout io.Write
 		}
 	}
 
-	if sent == 0 {
+	if sent == 0 && announce {
 		fmt.Fprintln(stdout, "No character files have changed.")
 	}
 
