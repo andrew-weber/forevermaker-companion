@@ -125,7 +125,7 @@ func TestWatchChecksAcceptedQuestsWhenRIsPressed(t *testing.T) {
 		gets++
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"quests":[{"game":"classic","import":"!FM:1!\nid k3J8aQ_z\nrev 1\n"}]}`))
+		_, _ = w.Write([]byte(`{"quests":[{"game":"classic","import":"!FM:1!\nid k3J8aQ_z\nrev 1\n","name":"Daklulim","realm":"Westfall"}]}`))
 	}))
 	t.Cleanup(site.Close)
 

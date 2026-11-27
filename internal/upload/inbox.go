@@ -14,10 +14,13 @@ import (
 	"forevermaker.local/companion/internal/auth"
 )
 
-// InboxQuest is one accepted quest to place in the addon.
+// InboxQuest is one unfinished quest to place in the addon for one character.
 type InboxQuest struct {
-	Game   string `json:"game"`
-	Import string `json:"import"`
+	Game    string `json:"game"`
+	Import  string `json:"import"`
+	Name    string `json:"name"`
+	Realm   string `json:"realm,omitempty"`
+	Surname string `json:"surname,omitempty"`
 }
 
 // AddonDirs finds ForeverMaker addon folders under a World of Warcraft directory.
@@ -90,11 +93,20 @@ func inboxSource(quests []InboxQuest) string {
 	body.WriteString("-- Written by forevermaker download. A reload reads this file into the addon.\n")
 	body.WriteString("ForeverMakerInbox = {\n")
 	for _, quest := range quests {
-		if quest.Game != "classic" && quest.Game != "forever" || strings.TrimSpace(quest.Import) == "" {
+		if quest.Game != "classic" && quest.Game != "forever" || strings.TrimSpace(quest.Import) == "" || quest.Name == "" {
 			continue
 		}
 
-		fmt.Fprintf(&body, "\t{ game = %q, text = %s },\n", quest.Game, luaLong(quest.Import))
+		if quest.Game == "classic" && quest.Realm == "" || quest.Game == "forever" && quest.Surname == "" {
+			continue
+		}
+
+		if quest.Game == "forever" {
+			fmt.Fprintf(&body, "\t{ game = %q, name = %q, surname = %q, text = %s },\n", quest.Game, quest.Name, quest.Surname, luaLong(quest.Import))
+			continue
+		}
+
+		fmt.Fprintf(&body, "\t{ game = %q, name = %q, realm = %q, text = %s },\n", quest.Game, quest.Name, quest.Realm, luaLong(quest.Import))
 	}
 
 	body.WriteString("}\n")
@@ -143,7 +155,7 @@ func syncAccepted(ctx context.Context, origin, dir, root string, stdout io.Write
 
 	count := 0
 	for _, quest := range quests {
-		if (quest.Game == "classic" || quest.Game == "forever") && strings.TrimSpace(quest.Import) != "" {
+		if (quest.Game == "classic" && quest.Realm != "" || quest.Game == "forever" && quest.Surname != "") && quest.Name != "" && strings.TrimSpace(quest.Import) != "" {
 			count++
 		}
 	}
