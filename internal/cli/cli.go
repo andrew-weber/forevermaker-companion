@@ -6,15 +6,21 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"time"
 
 	"forevermaker.local/companion/internal/auth"
+	"forevermaker.local/companion/internal/update"
 	"forevermaker.local/companion/internal/upload"
 	"github.com/spf13/cobra"
 )
 
 // publicOrigin is the website a player reaches with no extra flag.
 const publicOrigin = "https://forevermaker.xyz"
+
+// version is the release tag. Local builds stay "dev".
+// A release build sets it with -X forevermaker.local/companion/internal/cli.version.
+var version = "dev"
 
 // Run executes the companion command line.
 // dir is the session directory. An empty dir uses the per-user config directory.
@@ -42,6 +48,7 @@ func Run(args []string, stdout, stderr io.Writer, dir string, open auth.Opener) 
 		Use:           "forevermaker",
 		Short:         "Move ForeverMaker quests between the game and the website",
 		Long:          "forevermaker signs this computer in and sends finished quests from the game to the website.",
+		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		CompletionOptions: cobra.CompletionOptions{
@@ -59,6 +66,7 @@ func Run(args []string, stdout, stderr io.Writer, dir string, open auth.Opener) 
 	root.AddCommand(downloadCommand(dir, &origin, stdout))
 	root.AddCommand(watchCommand(dir, &origin, stdout))
 	root.AddCommand(logoutCommand(dir, stdout))
+	root.AddCommand(updateCommand(stdout))
 	root.SetArgs(args)
 
 	return root.ExecuteContext(context.Background())
@@ -306,6 +314,17 @@ Accepted quests are written into the addon when watch starts, every five minutes
 	command.Flags().StringVar(&folder, "wow", "", "World of Warcraft folder")
 
 	return command
+}
+
+func updateCommand(stdout io.Writer) *cobra.Command {
+	return &cobra.Command{
+		Use:   "update",
+		Short: "Replace this program with the latest release",
+		Long:  "Download the latest release for this computer and replace this program. A build that is already current is left in place.",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return update.Apply(cmd.Context(), version, runtime.GOOS, runtime.GOARCH, stdout)
+		},
+	}
 }
 
 func logoutCommand(dir string, stdout io.Writer) *cobra.Command {
