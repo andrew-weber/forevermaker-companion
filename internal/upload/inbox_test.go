@@ -32,7 +32,7 @@ func TestWriteInboxUpdatesTheAddonOnce(t *testing.T) {
 		t.Fatalf("dirs %v err %v", dirs, err)
 	}
 
-	quest := InboxQuest{Game: "classic", Import: "!FM:1!\nid k3J8aQ_z\nrev 1\n"}
+	quest := InboxQuest{Game: "classic", Import: "!FM:1!\nid k3J8aQ_z\nrev 1\n", Name: "Daklulim", Realm: "Westfall"}
 	if _, err := WriteInbox(dirs, []InboxQuest{quest, {Game: "retail", Import: "nope"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestWriteInboxUpdatesTheAddonOnce(t *testing.T) {
 	}
 
 	text := string(body)
-	if !strings.Contains(text, `game = "classic"`) || !strings.Contains(text, "k3J8aQ_z") || strings.Contains(text, "retail") {
+	if !strings.Contains(text, `game = "classic"`) || !strings.Contains(text, `name = "Daklulim"`) || !strings.Contains(text, `realm = "Westfall"`) || !strings.Contains(text, "k3J8aQ_z") || strings.Contains(text, "retail") {
 		t.Fatalf("inbox %s", text)
 	}
 
