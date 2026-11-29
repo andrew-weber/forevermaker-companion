@@ -15,9 +15,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// publicOrigin is the website a player reaches with no extra flag.
-const publicOrigin = "https://forevermaker.xyz"
-
 // version is the release tag. Local builds stay "dev".
 // A release build sets it with -X forevermaker.local/companion/internal/cli.version.
 var version = "dev"
@@ -35,13 +32,9 @@ func Run(args []string, stdout, stderr io.Writer, dir string, open auth.Opener) 
 		dir = resolved
 	}
 
-	origin := publicOrigin
-	if env := os.Getenv("FOREVERMAKER_ORIGIN"); env != "" {
-		origin = env
-	} else if saved, err := upload.LoadSite(); err != nil {
+	origin, err := upload.Origin()
+	if err != nil {
 		return err
-	} else if saved != "" {
-		origin = saved
 	}
 
 	root := &cobra.Command{
@@ -121,7 +114,7 @@ That directory is %AppData%\forevermaker on Windows, ~/Library/Application Suppo
 		},
 	}
 	command.Flags().StringVar(&folder, "wow", "", "World of Warcraft folder")
-	command.Flags().StringVar(&site, "url", publicOrigin, "Website address")
+	command.Flags().StringVar(&site, "url", auth.PublicOrigin, "Website address")
 
 	return command
 }
@@ -272,7 +265,7 @@ func watchCommand(dir string, origin *string, stdout io.Writer) *cobra.Command {
 		Short: "Upload character files when they change",
 		Long: `Watch the World of Warcraft folder and send a character file when its bytes change.
 
-Accepted quests are written into the addon when watch starts, every five minutes, and when you press R in this terminal. A /reload loads that file. Stop with Ctrl+C.`,
+Accepted quests are written into the addon when watch starts, about every two seconds, and when you press R in this terminal. A /reload loads that file. An upload problem is reported and does not stop those checks. Stop with Ctrl+C.`,
 		Example: "forevermaker watch",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if folder != "" {
@@ -302,7 +295,7 @@ Accepted quests are written into the addon when watch starts, every five minutes
 			}
 			defer restore()
 
-			err = upload.Watch(ctx, *origin, dir, folder, 2*time.Second, os.Stdin, stdout)
+			err = upload.Watch(ctx, *origin, dir, folder, 2*time.Second, os.Stdin, stdout, nil)
 			if err == auth.ErrNotSignedIn {
 				fmt.Fprintln(stdout, "You are not authenticated.")
 				return nil

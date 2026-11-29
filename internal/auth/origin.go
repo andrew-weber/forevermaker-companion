@@ -3,8 +3,26 @@ package auth
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 )
+
+// PublicOrigin is the website a player reaches with no saved address and no override.
+const PublicOrigin = "https://forevermaker.xyz"
+
+// ResolveOrigin picks the website for this run.
+// FOREVERMAKER_ORIGIN wins, then a saved address, then PublicOrigin.
+func ResolveOrigin(saved string) string {
+	if env := os.Getenv("FOREVERMAKER_ORIGIN"); env != "" {
+		return env
+	}
+
+	if saved != "" {
+		return saved
+	}
+
+	return PublicOrigin
+}
 
 // ParseOrigin accepts the public website. HTTPS is allowed for any host.
 // Plain HTTP is allowed only for localhost, so a verifier is not sent to an arbitrary site.

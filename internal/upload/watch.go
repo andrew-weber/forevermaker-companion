@@ -10,17 +10,18 @@ import (
 	"forevermaker.local/companion/internal/auth"
 )
 
-const acceptedEvery = 5 * time.Minute
-
 // Watch uploads character files when they change. It returns when ctx is cancelled.
-// Accepted quests are checked at the start, every five minutes, and when R is read from stdin.
-func Watch(ctx context.Context, origin, dir, root string, every time.Duration, stdin io.Reader, stdout io.Writer) error {
+// Accepted quests are checked at the start, on the same interval as the file check, and when R is read from stdin.
+// A failed upload is reported and does not stop those checks. A value on sync uploads and checks accepted quests immediately. A nil sync is ignored.
+func Watch(ctx context.Context, origin, dir, root string, every time.Duration, stdin io.Reader, stdout io.Writer, sync <-chan struct{}) error {
 	if every <= 0 {
 		every = 2 * time.Second
 	}
 
 	fmt.Fprintf(stdout, "Watching %s\n", root)
-	fmt.Fprintln(stdout, "Press R to check for accepted quests. Stop with Ctrl+C.")
+	if stdin != nil {
+		fmt.Fprintln(stdout, "Press R to check for accepted quests. Stop with Ctrl+C.")
+	}
 
 	keys := make(chan struct{}, 1)
 	if stdin != nil {
@@ -28,16 +29,20 @@ func Watch(ctx context.Context, origin, dir, root string, every time.Duration, s
 	}
 
 	announce := true
-	if stop, err := uploadOnce(ctx, origin, dir, root, stdout, &announce); stop || err != nil {
-		return err
-	}
-
 	if stop, err := noteAccepted(ctx, origin, dir, root, stdout, true); stop || err != nil {
 		return err
 	}
 
+	if stop, err := uploadOnce(ctx, origin, dir, root, stdout, &announce); stop || err != nil {
+		if stop {
+			return err
+		}
+
+		fmt.Fprintln(stdout, err.Error())
+	}
+
 	fileTimer := time.NewTimer(every)
-	questTimer := time.NewTimer(acceptedEvery)
+	questTimer := time.NewTimer(every)
 	defer fileTimer.Stop()
 	defer questTimer.Stop()
 
@@ -51,16 +56,36 @@ func Watch(ctx context.Context, origin, dir, root string, every time.Duration, s
 				return err
 			}
 
-			restart(questTimer, acceptedEvery)
+			restart(questTimer, every)
+		case <-sync:
+			if stop, err := noteAccepted(ctx, origin, dir, root, stdout, true); stop || err != nil {
+				return err
+			}
+
+			announceNow := true
+			if stop, err := uploadOnce(ctx, origin, dir, root, stdout, &announceNow); stop || err != nil {
+				if stop {
+					return err
+				}
+
+				fmt.Fprintln(stdout, err.Error())
+			}
+
+			restart(fileTimer, every)
+			restart(questTimer, every)
 		case <-questTimer.C:
 			if stop, err := noteAccepted(ctx, origin, dir, root, stdout, false); stop || err != nil {
 				return err
 			}
 
-			questTimer.Reset(acceptedEvery)
+			questTimer.Reset(every)
 		case <-fileTimer.C:
 			if stop, err := uploadOnce(ctx, origin, dir, root, stdout, &announce); stop || err != nil {
-				return err
+				if stop {
+					return err
+				}
+
+				fmt.Fprintln(stdout, err.Error())
 			}
 
 			fileTimer.Reset(every)
