@@ -359,6 +359,10 @@ func TestSetupSavesTheDotfile(t *testing.T) {
 	t.Setenv("FOREVERMAKER_CONFIG", config)
 	t.Setenv("FOREVERMAKER_ORIGIN", "")
 	game := t.TempDir()
+	if err := os.Mkdir(filepath.Join(game, "_classic_era_"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
 	var output bytes.Buffer
 	if err := Run([]string{"setup", "--wow", game}, &output, &output, t.TempDir(), nil); err != nil {
 		t.Fatal(err)

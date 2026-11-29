@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -62,7 +63,7 @@ func TestWatchUploadsWhenACharacterFileChanges(t *testing.T) {
 	var output bytes.Buffer
 	done := make(chan error, 1)
 	go func() {
-		done <- Watch(ctx, site.URL, dir, game, 20*time.Millisecond, nil, &output)
+		done <- Watch(ctx, site.URL, dir, game, 20*time.Millisecond, nil, &output, nil)
 	}()
 
 	waitFor(t, func() bool {
@@ -142,7 +143,7 @@ func TestWatchChecksAcceptedQuestsWhenRIsPressed(t *testing.T) {
 	var output bytes.Buffer
 	done := make(chan error, 1)
 	go func() {
-		done <- Watch(ctx, site.URL, dir, game, time.Hour, reader, &output)
+		done <- Watch(ctx, site.URL, dir, game, time.Hour, reader, &output, nil)
 	}()
 
 	waitFor(t, func() bool {
@@ -178,6 +179,151 @@ func TestWatchChecksAcceptedQuestsWhenRIsPressed(t *testing.T) {
 
 	if strings.Count(output.String(), "Wrote 1 quest. A /reload loads it.\n") != 2 {
 		t.Fatalf("output %q", output.String())
+	}
+}
+
+func TestWatchKeepsCheckingQuestsWhenUploadFails(t *testing.T) {
+	dir := t.TempDir()
+	if err := auth.Save(dir, auth.Session{Token: strings.Repeat("f", 43), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+
+	game := t.TempDir()
+	addon := filepath.Join(game, "Interface", "AddOns", "ForeverMaker")
+	file := filepath.Join(game, "Account", "PLAYER", "Westfall", "Daklulim", "SavedVariables", "ForeverMaker.lua")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(addon, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(file, []byte("ForeverMakerDB = {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(addon, "ForeverMaker.toc"), []byte("## Title: ForeverMaker\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	gets := 0
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/quests/accepted" {
+			mu.Lock()
+			gets++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"quests":[{"game":"classic","import":"!FM:1!\nid k3J8aQ_z\nrev 1\n","name":"Daklulim","realm":"Westfall"}]}`))
+			return
+		}
+
+		http.Error(w, "no", http.StatusInternalServerError)
+	}))
+	t.Cleanup(site.Close)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Watch(ctx, site.URL, dir, game, 20*time.Millisecond, nil, io.Discard, nil)
+	}()
+
+	waitFor(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return gets >= 2
+	})
+
+	body, err := os.ReadFile(filepath.Join(addon, "InboxData.lua"))
+	if err != nil || !strings.Contains(string(body), "k3J8aQ_z") {
+		t.Fatalf("inbox %q err %v", body, err)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("watch did not stop")
+	}
+}
+
+func TestWatchSyncsWhenAsked(t *testing.T) {
+	dir := t.TempDir()
+	if err := auth.Save(dir, auth.Session{Token: strings.Repeat("f", 43), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+
+	game := t.TempDir()
+	addon := filepath.Join(game, "Interface", "AddOns", "ForeverMaker")
+	file := filepath.Join(game, "WTF", "Account", "PLAYER", "Westfall", "Daklulim", "SavedVariables", "ForeverMaker.lua")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(addon, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(file, []byte("ForeverMakerDB = {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(addon, "ForeverMaker.toc"), []byte("## Title: ForeverMaker\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	gets := 0
+	posts := 0
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/api/quests/accepted":
+			gets++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"quests":[]}`))
+		case "/api/quests/completions":
+			posts++
+			_, _ = w.Write([]byte(`{"stored":[{}],"skipped":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(site.Close)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	syncNow := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- Watch(ctx, site.URL, dir, game, time.Hour, nil, io.Discard, syncNow)
+	}()
+
+	waitFor(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return gets >= 1 && posts >= 1
+	})
+
+	syncNow <- struct{}{}
+	waitFor(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return gets >= 2 && posts >= 1
+	})
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("watch did not stop")
 	}
 }
 

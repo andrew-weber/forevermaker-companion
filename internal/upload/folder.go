@@ -79,6 +79,32 @@ func SaveGame(folder string) error {
 	return writeSettings(settings)
 }
 
+// SaveWatch remembers whether the window should keep watching.
+func SaveWatch(on bool) error {
+	settings, err := readSettings()
+	if err != nil {
+		return err
+	}
+
+	if on {
+		settings["watch"] = "on"
+	} else {
+		delete(settings, "watch")
+	}
+
+	return writeSettings(settings)
+}
+
+// LoadWatch reads the saved watch choice. A missing choice is off.
+func LoadWatch() (bool, error) {
+	settings, err := readSettings()
+	if err != nil {
+		return false, err
+	}
+
+	return settings["watch"] == "on", nil
+}
+
 // LoadGame reads the World of Warcraft folder from the user config directory.
 func LoadGame() (string, error) {
 	settings, err := readSettings()
@@ -91,6 +117,21 @@ func LoadGame() (string, error) {
 	}
 
 	return settings["wow"], nil
+}
+
+// Origin is the website for this run.
+// FOREVERMAKER_ORIGIN wins, then the saved website, then the public site.
+func Origin() (string, error) {
+	if os.Getenv("FOREVERMAKER_ORIGIN") != "" {
+		return auth.ResolveOrigin(""), nil
+	}
+
+	saved, err := LoadSite()
+	if err != nil {
+		return "", err
+	}
+
+	return auth.ResolveOrigin(saved), nil
 }
 
 // LoadSite reads the saved website. A missing file or url uses the public site.
@@ -109,7 +150,25 @@ func gameFolder(folder string) (string, error) {
 		return "", errors.New("the World of Warcraft folder could not be read")
 	}
 
-	return filepath.Abs(folder)
+	absolute, err := filepath.Abs(folder)
+	if err != nil {
+		return "", errors.New("the World of Warcraft folder could not be read")
+	}
+
+	if installRoot(absolute) {
+		return absolute, nil
+	}
+
+	base := filepath.Base(absolute)
+	if base == "_classic_era_" || base == "_forever_" {
+		return "", errors.New("that is one game folder; choose the folder that contains _classic_era_ or _forever_")
+	}
+
+	return "", errors.New("choose the World of Warcraft folder that contains _classic_era_ or _forever_")
+}
+
+func installRoot(folder string) bool {
+	return dirExists(filepath.Join(folder, "_classic_era_")) || dirExists(filepath.Join(folder, "_forever_"))
 }
 
 func readSettings() (map[string]string, error) {
@@ -137,7 +196,7 @@ func readSettings() (map[string]string, error) {
 	for _, line := range strings.Split(string(body), "\n") {
 		line = strings.TrimSpace(line)
 		key, value, ok := strings.Cut(line, "=")
-		if !ok || (key != "wow" && key != "url") {
+		if !ok || (key != "wow" && key != "url" && key != "watch") {
 			continue
 		}
 
@@ -164,6 +223,10 @@ func writeSettings(settings map[string]string) error {
 
 	if settings["url"] != "" {
 		fmt.Fprintf(&body, "url=%s\n", settings["url"])
+	}
+
+	if settings["watch"] == "on" {
+		fmt.Fprintf(&body, "watch=on\n")
 	}
 
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)

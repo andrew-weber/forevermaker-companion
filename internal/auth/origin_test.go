@@ -1,6 +1,8 @@
 package auth
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestParseOrigin(t *testing.T) {
 	allowed := []string{
@@ -24,5 +26,21 @@ func TestParseOrigin(t *testing.T) {
 		if _, err := ParseOrigin(raw); err == nil {
 			t.Fatalf("accepted %s", raw)
 		}
+	}
+}
+
+func TestResolveOrigin(t *testing.T) {
+	t.Setenv("FOREVERMAKER_ORIGIN", "")
+	if ResolveOrigin("") != PublicOrigin {
+		t.Fatal(ResolveOrigin(""))
+	}
+
+	if ResolveOrigin("https://example.test") != "https://example.test" {
+		t.Fatal(ResolveOrigin("https://example.test"))
+	}
+
+	t.Setenv("FOREVERMAKER_ORIGIN", "http://127.0.0.1:3000")
+	if ResolveOrigin("https://example.test") != "http://127.0.0.1:3000" {
+		t.Fatal(ResolveOrigin("https://example.test"))
 	}
 }
