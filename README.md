@@ -1,6 +1,6 @@
 # ForeverMaker companion
 
-A command-line program that signs this computer in and moves ForeverMaker quests between the game and the website. A desktop window signs in and saves the World of Warcraft folder. Sync Live runs the same loop as `forevermaker watch`, and that choice is saved. While it runs, the button says Stop Live Sync and the other controls are disabled. Sync now, while the loop is off, uploads character files and writes accepted quests once. Closing the window leaves that loop in the tray. Start when I sign in opens the window at the next sign-in.
+A command-line program that signs this computer in and moves ForeverMaker quests between the game and the website. A desktop window signs in and saves the World of Warcraft folder. Sync Live runs the same loop as `forevermaker watch`, and that choice is saved. While it runs, the button says Stop Live Sync and the other controls are disabled. Sync now, while the loop is off, uploads character files and writes accepted quests once. Closing the window leaves that loop in the tray. Start when I sign in opens the window at the next sign-in. Under Sync, Classic and Forever sit side by side. Green means ForeverMaker is current, yellow means an update is ready, red means it is not installed, and blue-gray means that game was not detected. Install the add-on and Update the add-on copy the public GitHub `main` branch into that game's `Interface/AddOns`, and leave `InboxData.lua` in place.
 
 ```sh
 go run ./cmd/forevermaker-desktop
