@@ -365,8 +365,6 @@ func (v *view) setBusy(text string) {
 
 func (v *view) apply(account Account, err error) {
 	v.account = account
-	v.status.Segments = statusSegments(account, v.origin)
-	v.status.Refresh()
 	if err != nil {
 		v.setNotice(err.Error())
 	} else {
@@ -374,6 +372,8 @@ func (v *view) apply(account Account, err error) {
 	}
 
 	v.ensureWatch()
+	v.status.Segments = statusSegments(account, v.origin)
+	v.status.Refresh()
 }
 
 func (v *view) setControls() {
