@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"image/color"
 	"os"
 	"strings"
 	"time"
@@ -12,9 +13,10 @@ import (
 	"forevermaker.local/companion/internal/upload"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -39,7 +41,7 @@ func Run() error {
 
 type view struct {
 	window      fyne.Window
-	status      *widget.Label
+	status      *widget.RichText
 	folderName  *widget.Label
 	folderLabel *widget.Label
 	inbox       *widget.Label
@@ -49,6 +51,7 @@ type view struct {
 	choose      *widget.Button
 	syncNow     *widget.Button
 	syncLive    *widget.Button
+	syncHelp    *widget.RichText
 	startup     *widget.Check
 	origin      string
 	dir         string
@@ -67,20 +70,20 @@ type view struct {
 }
 
 func newView(application fyne.App, origin, dir, startupRoot string) *view {
+	application.Settings().SetTheme(newLook())
 	view := &view{
 		origin:      origin,
 		dir:         dir,
 		startupRoot: startupRoot,
-		status:      widget.NewLabel("Checking the saved sign-in."),
-		folderName:  widget.NewLabel("No folder chosen."),
+		status:      richLine("Checking the saved sign-in.", theme.ColorNameForeground),
+		folderName:  widget.NewLabelWithStyle("No folder chosen.", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		folderLabel: widget.NewLabel("Choose the folder that contains _classic_era_ or _forever_."),
 		inbox:       widget.NewLabel("No addon update yet."),
 		notice:      widget.NewLabel(""),
 	}
-	view.status.Wrapping = fyne.TextWrapWord
-	view.folderName.Wrapping = fyne.TextWrapWord
+	view.folderName.Wrapping = fyne.TextWrapOff
+	view.inbox.Wrapping = fyne.TextWrapOff
 	view.folderLabel.Wrapping = fyne.TextWrapWord
-	view.inbox.Wrapping = fyne.TextWrapWord
 	view.notice.Wrapping = fyne.TextWrapWord
 
 	view.signIn = widget.NewButton("Sign in", view.onSignIn)
@@ -94,6 +97,7 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 	view.signIn.Disable()
 	view.signOut.Disable()
 	view.syncNow.Disable()
+	view.syncLive.Disable()
 	if on, err := upload.LoadWatch(); err == nil && on {
 		view.wantLive = true
 	}
@@ -104,28 +108,49 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 
 	view.startup.OnChanged = view.onStartup
 
-	hint := widget.NewLabel("")
-	hint.Wrapping = fyne.TextWrapWord
+	view.syncHelp = richLine("", theme.ColorNamePlaceHolder)
+	view.syncHelp.Hide()
+	view.notice.Hide()
+	hint := richLine("Closing this window leaves ForeverMaker in the tray.", theme.ColorNamePlaceHolder)
+	hint.Hide()
 
 	view.window = application.NewWindow("ForeverMaker")
-	view.window.SetContent(container.NewPadded(container.NewVBox(
-		heading("Account"),
-		view.status,
-		container.NewGridWithColumns(2, view.signIn, view.signOut),
-		widget.NewSeparator(),
-		heading("Game"),
-		view.folderName,
-		view.folderLabel,
-		view.choose,
-		widget.NewSeparator(),
-		heading("Sync"),
-		view.inbox,
-		container.NewGridWithColumns(2, view.syncNow, view.syncLive),
-		view.startup,
+	view.window.SetContent(inset(16, container.NewVBox(
+		wordmark(),
+		gap(8),
+		richStyled("Desktop companion", theme.ColorNameForeground, theme.SizeNameHeadingText, fyne.TextStyle{Bold: true}),
+		richLine("Connect your account, choose your game folder, and keep in sync.", theme.ColorNamePlaceHolder),
+		gap(14),
+		card(sideBySide(
+			container.NewVBox(sectionLabel("ACCOUNT"), view.status),
+			container.NewHBox(view.signIn, view.signOut),
+		)),
+		gap(10),
+		card(
+			sideBySide(
+				container.NewVBox(sectionLabel("GAME"), view.folderName),
+				view.choose,
+			),
+			gap(8),
+			pathBox(view.folderLabel),
+		),
+		gap(10),
+		card(
+			sideBySide(
+				container.NewVBox(sectionLabel("SYNC"), view.inbox),
+				container.NewHBox(view.syncNow, view.syncLive),
+			),
+			view.syncHelp,
+		),
+		gap(12),
 		view.notice,
+		view.startup,
+		gap(10),
+		widget.NewSeparator(),
+		gap(6),
 		hint,
 	)))
-	view.window.Resize(fyne.NewSize(460, 520))
+	view.window.Resize(fyne.NewSize(740, 640))
 
 	icon := fyne.NewStaticResource("forevermaker.png", IconPNG())
 	application.SetIcon(icon)
@@ -137,7 +162,7 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 			fyne.NewMenuItem("Quit", func() { application.Quit() }),
 		))
 		desk.SetSystemTrayWindow(view.window)
-		hint.SetText("Closing this window leaves ForeverMaker in the tray.")
+		hint.Show()
 	}
 
 	go func() {
@@ -193,40 +218,29 @@ func (v *view) onChoose() {
 		return
 	}
 
-	dialog.ShowFolderOpen(func(uri fyne.ListableURI, err error) {
-		if err != nil {
-			v.notice.SetText(err.Error())
-			return
-		}
-
-		if uri == nil {
-			return
-		}
-
-		v.useFolder(uri.Path(), nil)
-	}, v.window)
+	v.chooseFolder()
 }
 
 func (v *view) onSyncLive() {
 	if v.running {
 		if err := upload.SaveWatch(false); err != nil {
-			v.notice.SetText(err.Error())
+			v.setNotice(err.Error())
 			return
 		}
 
 		v.wantLive = false
 		v.ensureWatch()
-		v.notice.SetText("Live sync is off.")
+		v.setNotice("Live sync is off.")
 		return
 	}
 
 	if !v.account.SignedIn || v.folder == "" {
-		v.notice.SetText("Sign in and choose the folder that contains _classic_era_ or _forever_.")
+		v.setNotice("Sign in and choose the folder that contains _classic_era_ or _forever_.")
 		return
 	}
 
 	if err := upload.SaveWatch(true); err != nil {
-		v.notice.SetText(err.Error())
+		v.setNotice(err.Error())
 		return
 	}
 
@@ -251,15 +265,15 @@ func (v *view) onStartup(on bool) {
 	}
 
 	if on {
-		v.notice.SetText("ForeverMaker will start when you sign in.")
+		v.setNotice("ForeverMaker will start when you sign in.")
 		return
 	}
 
-	v.notice.SetText("ForeverMaker will not start when you sign in.")
+	v.setNotice("ForeverMaker will not start when you sign in.")
 }
 
 func (v *view) rejectStartup(on bool, err error) {
-	v.notice.SetText(err.Error())
+	v.setNotice(err.Error())
 	v.startupLock = true
 	v.startup.SetChecked(on)
 	v.startupLock = false
@@ -271,7 +285,7 @@ func (v *view) onSync() {
 	}
 
 	if !v.account.SignedIn || v.folder == "" {
-		v.notice.SetText("Sign in and choose the folder that contains _classic_era_ or _forever_.")
+		v.setNotice("Sign in and choose the folder that contains _classic_era_ or _forever_.")
 		return
 	}
 
@@ -293,7 +307,7 @@ func (v *view) onSync() {
 
 		fyne.Do(func() {
 			if err != nil {
-				v.notice.SetText(err.Error())
+				v.setNotice(err.Error())
 			} else {
 				v.readSyncLines(output.String())
 			}
@@ -305,7 +319,7 @@ func (v *view) onSync() {
 
 func (v *view) useFolder(path string, err error) {
 	if err != nil {
-		v.notice.SetText(err.Error())
+		v.setNotice(err.Error())
 		return
 	}
 
@@ -314,13 +328,13 @@ func (v *view) useFolder(path string, err error) {
 	}
 
 	if err := upload.SaveGame(path); err != nil {
-		v.notice.SetText(err.Error())
+		v.setNotice(err.Error())
 		return
 	}
 
 	saved, err := upload.LoadGame()
 	if err != nil {
-		v.notice.SetText(err.Error())
+		v.setNotice(err.Error())
 		return
 	}
 
@@ -332,16 +346,18 @@ func (v *view) useFolder(path string, err error) {
 func (v *view) showFolder() {
 	if v.folder == "" {
 		v.folderName.SetText("No folder chosen.")
+		v.folderLabel.TextStyle = fyne.TextStyle{}
 		v.folderLabel.SetText("Choose the folder that contains _classic_era_ or _forever_.")
 		return
 	}
 
 	v.folderName.SetText(filepathBase(v.folder))
+	v.folderLabel.TextStyle = fyne.TextStyle{Monospace: true}
 	v.folderLabel.SetText(v.folder)
 }
 
 func (v *view) setBusy(text string) {
-	v.notice.SetText(text)
+	v.setNotice(text)
 	v.signIn.Disable()
 	v.signOut.Disable()
 	v.syncNow.Disable()
@@ -349,11 +365,12 @@ func (v *view) setBusy(text string) {
 
 func (v *view) apply(account Account, err error) {
 	v.account = account
-	v.status.SetText(account.Line())
+	v.status.Segments = statusSegments(account, v.origin)
+	v.status.Refresh()
 	if err != nil {
-		v.notice.SetText(err.Error())
+		v.setNotice(err.Error())
 	} else {
-		v.notice.SetText("")
+		v.setNotice("")
 	}
 
 	v.ensureWatch()
@@ -368,27 +385,30 @@ func (v *view) setControls() {
 		v.choose.Disable()
 		v.syncNow.Disable()
 		v.startup.Disable()
+		v.setHelp()
 		return
 	}
 
 	v.syncLive.SetText("Sync Live")
-	v.syncLive.Enable()
 	v.choose.Enable()
 	v.startup.Enable()
 	if v.account.SignedIn {
+		v.syncLive.Enable()
 		v.signIn.Disable()
 		v.signOut.Enable()
 	} else {
+		v.syncLive.Disable()
 		v.signIn.Enable()
 		v.signOut.Disable()
 	}
 
 	if v.account.SignedIn && v.folder != "" {
 		v.syncNow.Enable()
-		return
+	} else {
+		v.syncNow.Disable()
 	}
 
-	v.syncNow.Disable()
+	v.setHelp()
 }
 
 func (v *view) ensureWatch() {
@@ -439,7 +459,7 @@ func (v *view) ensureWatch() {
 			_ = upload.SaveWatch(false)
 			v.setControls()
 			if err != nil {
-				v.notice.SetText(err.Error())
+				v.setNotice(err.Error())
 			}
 		})
 	}()
@@ -478,10 +498,214 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func heading(text string) *widget.Label {
-	label := widget.NewLabel(text)
+func (v *view) setNotice(text string) {
+	v.notice.SetText(text)
+	if text == "" {
+		v.notice.Hide()
+	} else {
+		v.notice.Show()
+	}
+
+	v.relayout()
+}
+
+func (v *view) setHelp() {
+	switch {
+	case !v.account.SignedIn:
+		setRich(v.syncHelp, "Sign in to enable manual sync.")
+	case v.folder == "":
+		setRich(v.syncHelp, "Choose a game folder to enable manual sync.")
+	default:
+		setRich(v.syncHelp, "")
+	}
+
+	v.relayout()
+}
+
+func (v *view) relayout() {
+	if v.window == nil || v.window.Content() == nil {
+		return
+	}
+
+	v.window.Content().Refresh()
+}
+
+func setRich(text *widget.RichText, line string) {
+	if line == "" {
+		text.Hide()
+		return
+	}
+
+	text.Segments = []widget.RichTextSegment{
+		&widget.TextSegment{
+			Text: line,
+			Style: widget.RichTextStyle{
+				ColorName: theme.ColorNamePlaceHolder,
+				SizeName:  theme.SizeNameText,
+			},
+		},
+	}
+	text.Show()
+	text.Refresh()
+}
+
+func wordmark() fyne.CanvasObject {
+	colors := newLook()
+	forever := canvas.NewText("Forever", colors.Color(theme.ColorNameForeground, theme.VariantDark))
+	forever.TextStyle = fyne.TextStyle{Bold: true}
+	forever.TextSize = colors.Size(theme.SizeNameSubHeadingText)
+	maker := canvas.NewText("Maker", colors.Color(colorNameBrand, theme.VariantDark))
+	maker.TextStyle = fyne.TextStyle{Bold: true}
+	maker.TextSize = forever.TextSize
+	companion := canvas.NewText("COMPANION", colors.Color(theme.ColorNamePlaceHolder, theme.VariantDark))
+	companion.TextSize = colors.Size(theme.SizeNameCaptionText)
+	return container.New(baselineRow{}, forever, maker, hspace(12), companion)
+}
+
+func sectionLabel(text string) fyne.CanvasObject {
+	label := canvas.NewText(text, newLook().Color(colorNameSection, theme.VariantDark))
 	label.TextStyle = fyne.TextStyle{Bold: true}
+	label.TextSize = newLook().Size(theme.SizeNameCaptionText)
 	return label
+}
+
+func richLine(text string, color fyne.ThemeColorName) *widget.RichText {
+	return richStyled(text, color, theme.SizeNameText, fyne.TextStyle{})
+}
+
+func richStyled(text string, color fyne.ThemeColorName, size fyne.ThemeSizeName, style fyne.TextStyle) *widget.RichText {
+	line := widget.NewRichText(&widget.TextSegment{
+		Text: text,
+		Style: widget.RichTextStyle{
+			ColorName: color,
+			SizeName:  size,
+			TextStyle: style,
+		},
+	})
+	line.Wrapping = fyne.TextWrapOff
+	line.ExtendBaseWidget(line)
+	return line
+}
+
+func card(objects ...fyne.CanvasObject) fyne.CanvasObject {
+	plate := canvas.NewRectangle(newLook().Color(colorNameCard, theme.VariantDark))
+	plate.StrokeColor = newLook().Color(theme.ColorNameInputBorder, theme.VariantDark)
+	plate.StrokeWidth = 1
+	plate.CornerRadius = 8
+	return container.NewStack(plate, inset(14, container.NewVBox(objects...)))
+}
+
+func pathBox(label fyne.CanvasObject) fyne.CanvasObject {
+	well := canvas.NewRectangle(newLook().Color(theme.ColorNameInputBackground, theme.VariantDark))
+	well.StrokeColor = newLook().Color(theme.ColorNameInputBorder, theme.VariantDark)
+	well.StrokeWidth = 1
+	well.CornerRadius = 6
+	return container.NewStack(well, inset(10, label))
+}
+
+func gap(height float32) fyne.CanvasObject {
+	space := canvas.NewRectangle(color.Transparent)
+	space.SetMinSize(fyne.NewSize(0, height))
+	return space
+}
+
+func hspace(width float32) fyne.CanvasObject {
+	space := canvas.NewRectangle(color.Transparent)
+	space.SetMinSize(fyne.NewSize(width, 1))
+	return space
+}
+
+func inset(pad float32, object fyne.CanvasObject) fyne.CanvasObject {
+	return container.New(insetLayout{pad: pad}, object)
+}
+
+func sideBySide(left, right fyne.CanvasObject) fyne.CanvasObject {
+	return container.New(sideRowLayout{}, left, right)
+}
+
+type insetLayout struct {
+	pad float32
+}
+
+func (l insetLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	if len(objects) == 0 {
+		return
+	}
+
+	objects[0].Move(fyne.NewPos(l.pad, l.pad))
+	objects[0].Resize(fyne.NewSize(size.Width-l.pad*2, size.Height-l.pad*2))
+}
+
+func (l insetLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	inner := fyne.NewSize(0, 0)
+	if len(objects) > 0 {
+		inner = objects[0].MinSize()
+	}
+
+	return fyne.NewSize(inner.Width+l.pad*2, inner.Height+l.pad*2)
+}
+
+type baselineRow struct{}
+
+func (baselineRow) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	x := float32(0)
+	for _, object := range objects {
+		if !object.Visible() {
+			continue
+		}
+
+		min := object.MinSize()
+		object.Resize(min)
+		object.Move(fyne.NewPos(x, size.Height-min.Height))
+		x += min.Width
+	}
+}
+
+func (baselineRow) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	width := float32(0)
+	height := float32(0)
+	for _, object := range objects {
+		if !object.Visible() {
+			continue
+		}
+
+		min := object.MinSize()
+		width += min.Width
+		height = fyne.Max(height, min.Height)
+	}
+
+	return fyne.NewSize(width, height)
+}
+
+type sideRowLayout struct{}
+
+func (sideRowLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	if len(objects) < 2 {
+		return
+	}
+
+	left, right := objects[0], objects[1]
+	pad := theme.Padding()
+	rightSize := right.MinSize()
+	leftWidth := size.Width - rightSize.Width - pad
+	if leftWidth < 1 {
+		leftWidth = 1
+	}
+
+	leftHeight := left.MinSize().Height
+	left.Resize(fyne.NewSize(leftWidth, leftHeight))
+	right.Resize(rightSize)
+	left.Move(fyne.NewPos(0, (size.Height-leftHeight)/2))
+	right.Move(fyne.NewPos(size.Width-rightSize.Width, (size.Height-rightSize.Height)/2))
+}
+
+func (sideRowLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	if len(objects) < 2 {
+		return fyne.NewSize(0, 0)
+	}
+
+	left, right := objects[0].MinSize(), objects[1].MinSize()
+	return fyne.NewSize(left.Width+theme.Padding()+right.Width, fyne.Max(left.Height, right.Height))
 }
 
 func filepathBase(path string) string {
@@ -505,7 +729,7 @@ func (v *view) showWatchLine(line string) {
 	case watchLineInbox:
 		v.inbox.SetText(updatedAddonLine(time.Now()))
 	case watchLineNotice:
-		v.notice.SetText(line)
+		v.setNotice(line)
 	}
 }
 
@@ -525,7 +749,7 @@ func (v *view) readSyncLines(text string) {
 		}
 	}
 
-	v.notice.SetText(notice)
+	v.setNotice(notice)
 }
 
 type lineKind int
