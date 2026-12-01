@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"forevermaker.local/companion/internal/upload"
+	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 )
 
 func TestWindowSignsInAndOut(t *testing.T) {
@@ -23,18 +25,18 @@ func TestWindowSignsInAndOut(t *testing.T) {
 	view.window.Show()
 
 	waitFor(t, func() bool {
-		return view.status.Text == "You are not signed in." && !view.signIn.Disabled()
+		return view.status.String() == "You are not signed in." && !view.signIn.Disabled() && view.syncNow.Disabled() && view.syncLive.Disabled() && richText(view.syncHelp) == "Sign in to enable manual sync."
 	})
 
 	view.open = approve
 	test.Tap(view.signIn)
 	waitFor(t, func() bool {
-		return view.status.Text == "You are signed in as Drew." && !view.signOut.Disabled() && view.signIn.Disabled()
+		return view.status.String() == "You are signed in as Drew." && accountLinkIs(view.status, "Drew", site.URL+"/profile#account") && !view.signOut.Disabled() && view.signIn.Disabled() && view.syncNow.Disabled() && !view.syncLive.Disabled() && richText(view.syncHelp) == "Choose a game folder to enable manual sync."
 	})
 
 	test.Tap(view.signOut)
 	waitFor(t, func() bool {
-		return view.status.Text == "You are not signed in." && view.signOut.Disabled() && !view.signIn.Disabled()
+		return view.status.String() == "You are not signed in." && !accountLinkIs(view.status, "Drew", site.URL+"/profile#account") && view.signOut.Disabled() && !view.signIn.Disabled() && view.syncNow.Disabled() && view.syncLive.Disabled()
 	})
 }
 
@@ -76,7 +78,7 @@ func TestWindowWatchesTheGameFolder(t *testing.T) {
 	})
 	test.Tap(view.signIn)
 	waitFor(t, func() bool {
-		return view.status.Text == "You are signed in as Drew."
+		return view.status.String() == "You are signed in as Drew."
 	})
 
 	test.Tap(view.choose)
@@ -146,7 +148,7 @@ func TestWindowRejectsAGameFolder(t *testing.T) {
 
 	view.pick = func() (string, error) { return era, nil }
 	waitFor(t, func() bool {
-		return view.status.Text == "You are not signed in."
+		return view.status.String() == "You are not signed in."
 	})
 	test.Tap(view.choose)
 	waitFor(t, func() bool {
@@ -183,7 +185,7 @@ func TestWindowStartsWhenYouSignIn(t *testing.T) {
 	view := newView(application, "http://127.0.0.1:9", t.TempDir(), root)
 	view.window.Show()
 	waitFor(t, func() bool {
-		return view.status.Text == "You are not signed in."
+		return view.status.String() == "You are not signed in."
 	})
 	if view.startup.Checked {
 		t.Fatal("startup began checked")
@@ -200,6 +202,28 @@ func TestWindowStartsWhenYouSignIn(t *testing.T) {
 	if err != nil || on || view.startup.Checked {
 		t.Fatalf("on %v checked %v err %v", on, view.startup.Checked, err)
 	}
+}
+
+func accountLinkIs(text *widget.RichText, name, page string) bool {
+	for _, segment := range text.Segments {
+		link, ok := segment.(*nameLink)
+		if !ok || link.URL == nil {
+			continue
+		}
+
+		shown := link.Visual().(*fyne.Container).Objects[0].(*widget.Hyperlink)
+		return link.Text == name && link.URL.String() == page && shown.TextStyle.Bold
+	}
+
+	return false
+}
+
+func richText(text *widget.RichText) string {
+	if text == nil || len(text.Segments) == 0 {
+		return ""
+	}
+
+	return text.Segments[0].Textual()
 }
 
 func waitFor(t *testing.T, ready func() bool) {
