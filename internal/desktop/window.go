@@ -40,33 +40,41 @@ func Run() error {
 }
 
 type view struct {
-	window      fyne.Window
-	status      *widget.RichText
-	folderName  *widget.Label
-	folderLabel *widget.Label
-	inbox       *widget.Label
-	notice      *widget.Label
-	signIn      *widget.Button
-	signOut     *widget.Button
-	choose      *widget.Button
-	syncNow     *widget.Button
-	syncLive    *widget.Button
-	syncHelp    *widget.RichText
-	startup     *widget.Check
-	origin      string
-	dir         string
-	startupRoot string
-	startupLock bool
-	wantLive    bool
-	running     bool
-	open        auth.Opener
-	pick        func() (string, error)
-	account     Account
-	folder      string
-	watchCancel context.CancelFunc
-	watchGen    int
-	watchFolder string
-	syncCh      chan struct{}
+	window        fyne.Window
+	status        *widget.RichText
+	folderName    *widget.Label
+	folderLabel   *widget.Label
+	inbox         *widget.Label
+	notice        *widget.Label
+	signIn        *widget.Button
+	signOut       *widget.Button
+	choose        *widget.Button
+	syncNow       *widget.Button
+	syncLive      *widget.Button
+	syncHelp      *widget.RichText
+	classicStatus *widget.Label
+	classicButton *widget.Button
+	foreverStatus *widget.Label
+	foreverButton *widget.Button
+	classicPod    *addonPod
+	foreverPod    *addonPod
+	startup       *widget.Check
+	origin        string
+	dir           string
+	startupRoot   string
+	startupLock   bool
+	wantLive      bool
+	running       bool
+	installing    bool
+	addonGen      int
+	open          auth.Opener
+	pick          func() (string, error)
+	account       Account
+	folder        string
+	watchCancel   context.CancelFunc
+	watchGen      int
+	watchFolder   string
+	syncCh        chan struct{}
 }
 
 func newView(application fyne.App, origin, dir, startupRoot string) *view {
@@ -142,6 +150,8 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 			),
 			view.syncHelp,
 		),
+		gap(10),
+		view.addonCard(),
 		gap(12),
 		view.notice,
 		view.startup,
@@ -150,7 +160,7 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 		gap(6),
 		hint,
 	)))
-	view.window.Resize(fyne.NewSize(740, 640))
+	view.window.Resize(fyne.NewSize(740, 780))
 
 	icon := fyne.NewStaticResource("forevermaker.png", IconPNG())
 	application.SetIcon(icon)
@@ -348,12 +358,14 @@ func (v *view) showFolder() {
 		v.folderName.SetText("No folder chosen.")
 		v.folderLabel.TextStyle = fyne.TextStyle{}
 		v.folderLabel.SetText("Choose the folder that contains _classic_era_ or _forever_.")
+		v.refreshAddons()
 		return
 	}
 
 	v.folderName.SetText(filepathBase(v.folder))
 	v.folderLabel.TextStyle = fyne.TextStyle{Monospace: true}
 	v.folderLabel.SetText(v.folder)
+	v.refreshAddons()
 }
 
 func (v *view) setBusy(text string) {
@@ -385,6 +397,7 @@ func (v *view) setControls() {
 		v.choose.Disable()
 		v.syncNow.Disable()
 		v.startup.Disable()
+		v.setAddonControls()
 		v.setHelp()
 		return
 	}
@@ -408,6 +421,7 @@ func (v *view) setControls() {
 		v.syncNow.Disable()
 	}
 
+	v.setAddonControls()
 	v.setHelp()
 }
 
@@ -685,8 +699,12 @@ func (sideRowLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 	}
 
 	left, right := objects[0], objects[1]
-	pad := theme.Padding()
-	rightSize := right.MinSize()
+	pad := float32(0)
+	rightSize := fyne.NewSize(0, 0)
+	if right.Visible() {
+		rightSize = right.MinSize()
+		pad = theme.Padding()
+	}
 	leftWidth := size.Width - rightSize.Width - pad
 	if leftWidth < 1 {
 		leftWidth = 1
@@ -704,8 +722,16 @@ func (sideRowLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 		return fyne.NewSize(0, 0)
 	}
 
-	left, right := objects[0].MinSize(), objects[1].MinSize()
-	return fyne.NewSize(left.Width+theme.Padding()+right.Width, fyne.Max(left.Height, right.Height))
+	left := objects[0].MinSize()
+	right := fyne.NewSize(0, 0)
+	if objects[1].Visible() {
+		right = objects[1].MinSize()
+	}
+	width := left.Width
+	if right.Width > 0 {
+		width += theme.Padding() + right.Width
+	}
+	return fyne.NewSize(width, fyne.Max(left.Height, right.Height))
 }
 
 func filepathBase(path string) string {

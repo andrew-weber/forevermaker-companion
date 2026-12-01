@@ -1,12 +1,17 @@
 package desktop
 
 import (
+	"archive/zip"
+	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"forevermaker.local/companion/internal/addon"
 	"forevermaker.local/companion/internal/upload"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
@@ -201,6 +206,101 @@ func TestWindowStartsWhenYouSignIn(t *testing.T) {
 	on, err = StartupOn(root)
 	if err != nil || on || view.startup.Checked {
 		t.Fatalf("on %v checked %v err %v", on, view.startup.Checked, err)
+	}
+}
+
+func TestWindowInstallsEachAddon(t *testing.T) {
+	t.Setenv("FOREVERMAKER_CONFIG", filepath.Join(t.TempDir(), "config"))
+	archive := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body bytes.Buffer
+		zw := zip.NewWriter(&body)
+		for name, text := range map[string]string{
+			"forevermaker-addon-main/ForeverMaker/ForeverMaker.toc": "## Version: 0.2.0\n",
+			"forevermaker-addon-main/ForeverMaker/InboxData.lua":    "ForeverMakerInbox = {}\n",
+		} {
+			entry, err := zw.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := entry.Write([]byte(text)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		w.Write(body.Bytes())
+	}))
+	defer archive.Close()
+
+	version := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("## Version: 0.2.0\n"))
+	}))
+	defer version.Close()
+
+	oldArchive, oldVersion := addon.ArchiveURL, addon.VersionURL
+	addon.ArchiveURL = archive.URL
+	addon.VersionURL = version.URL
+	t.Cleanup(func() {
+		addon.ArchiveURL = oldArchive
+		addon.VersionURL = oldVersion
+	})
+
+	install := t.TempDir()
+	if err := os.Mkdir(filepath.Join(install, "_classic_era_"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	forever := filepath.Join(install, "_forever_", "Interface", "AddOns", "ForeverMaker")
+	if err := os.MkdirAll(forever, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	kept := "ForeverMakerInbox = { saved = true }\n"
+	if err := os.WriteFile(filepath.Join(forever, "InboxData.lua"), []byte(kept), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(forever, "ForeverMaker.toc"), []byte("## Version: 0.1.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	application := test.NewApp()
+	defer application.Quit()
+	view := newView(application, "http://127.0.0.1:9", t.TempDir(), "")
+	view.window.Show()
+	waitFor(t, func() bool {
+		return view.status.String() == "You are not signed in."
+	})
+
+	view.folder = install
+	view.showFolder()
+	waitFor(t, func() bool {
+		return view.classicButton.Visible() && view.classicButton.Text == "Install the add-on" &&
+			view.foreverButton.Visible() && view.foreverButton.Text == "Update the add-on" &&
+			view.classicStatus.Text == "Not installed." &&
+			view.classicStatus.Importance == widget.DangerImportance &&
+			view.foreverStatus.Importance == widget.WarningImportance
+	})
+
+	test.Tap(view.classicButton)
+	waitFor(t, func() bool {
+		return view.classicStatus.Text == "Up to date, 0.2.0." && !view.classicButton.Visible()
+	})
+
+	test.Tap(view.foreverButton)
+	waitFor(t, func() bool {
+		return view.foreverStatus.Text == "Up to date, 0.2.0." && !view.foreverButton.Visible() &&
+			view.classicStatus.Importance == widget.SuccessImportance &&
+			view.foreverStatus.Importance == widget.SuccessImportance
+	})
+
+	got, err := os.ReadFile(filepath.Join(forever, "InboxData.lua"))
+	if err != nil || string(got) != kept {
+		t.Fatalf("inbox %q err %v", got, err)
 	}
 }
 

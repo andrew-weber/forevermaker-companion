@@ -34,6 +34,12 @@ func (look) Color(name fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color {
 		return nrgba(0x7d, 0x87, 0x7d, 0xff)
 	case theme.ColorNameForeground:
 		return nrgba(0xe4, 0xe1, 0xd4, 0xff)
+	case theme.ColorNameSuccess:
+		return nrgba(0x3d, 0xd6, 0x86, 0xff)
+	case theme.ColorNameWarning:
+		return nrgba(0xf0, 0xc1, 0x4a, 0xff)
+	case theme.ColorNameError:
+		return nrgba(0xe2, 0x6d, 0x64, 0xff)
 	case theme.ColorNamePlaceHolder:
 		return nrgba(0x8f, 0x99, 0x8c, 0xff)
 	case theme.ColorNamePrimary, colorNameSection:
