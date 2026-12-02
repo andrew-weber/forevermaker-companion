@@ -24,10 +24,6 @@ import (
 
 // Run opens the sign-in window and leaves the process in the tray.
 func Run() error {
-	if err := prepareWindowGraphics(); err != nil {
-		return err
-	}
-
 	dir, err := auth.ConfigDir()
 	if err != nil {
 		return err

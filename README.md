@@ -17,7 +17,7 @@ Each release also includes `SHA256SUMS`. Compare that list with the file you dow
 
 ### Windows
 
-Open the `.exe`. The window has no separate console. Windows may say the file is unrecognized, because it is not signed by Microsoft. The window draws itself. A virtual machine does not need 3D acceleration.
+Open the `.exe`. The window has no separate console. Windows may say the file is unrecognized, because it is not signed by Microsoft.
 
 ### Mac
 

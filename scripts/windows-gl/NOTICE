@@ -1,6 +1,0 @@
-This Windows build includes ANGLE so the window can draw with Direct3D.
-ANGLE is copyright The ANGLE Project Authors and is used under the BSD 3-Clause license.
-https://chromium.googlesource.com/angle/angle
-
-The build also includes Microsoft d3dcompiler_47.dll, which ANGLE uses to compile shaders.
-When the computer has no graphics driver, the window uses Windows software rendering (WARP).
