@@ -126,6 +126,10 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: sh scripts/build-desktop-linux.sh
+      - name: Pack the Windows and Linux windows
+        run: |
+          sh scripts/package-desktop.sh forevermaker-desktop-windows-amd64.exe forevermaker-desktop-windows-amd64.zip ForeverMaker.exe
+          sh scripts/package-desktop.sh forevermaker-desktop-linux-amd64 forevermaker-desktop-linux-amd64.zip ForeverMaker
       - uses: actions/upload-artifact@v4
         with:
           name: forevermaker-desktop-windows-amd64
@@ -135,6 +139,16 @@ jobs:
         with:
           name: forevermaker-desktop-linux-amd64
           path: forevermaker-desktop-linux-amd64
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forevermaker-desktop-linux-amd64-zip
+          path: forevermaker-desktop-linux-amd64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forevermaker-desktop-windows-amd64-zip
+          path: forevermaker-desktop-windows-amd64.zip
           if-no-files-found: error
 
   # The Mac window is paused. macos-latest was cancelled while waiting for a
@@ -161,7 +175,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          notes="Binaries for ${VERSION}. Command-line files are named forevermaker-<os>-<arch>. The windows are forevermaker-desktop-windows-amd64.exe and forevermaker-desktop-linux-amd64. The Mac window is paused. The Linux window uses the system OpenGL and X11 libraries. SHA256SUMS lists the checksums. The window's Update button replaces that window after checking SHA256SUMS. forevermaker update does the same for the command-line file."
+          notes="Binaries for ${VERSION}. Command-line files are named forevermaker-<os>-<arch>. The windows to open are forevermaker-desktop-windows-amd64.zip and forevermaker-desktop-linux-amd64.zip. Unzip and double-click ForeverMaker.exe or ForeverMaker. The bare programs are also attached so an older window can replace itself. The Mac window is paused. The Linux window uses the system OpenGL and X11 libraries. SHA256SUMS lists the checksums. The window's Update button replaces that window after checking SHA256SUMS. forevermaker update does the same for the command-line file."
           if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" >/dev/null 2>&1; then
             gh release create "${VERSION}" dist/* \
               --repo "${GITHUB_REPOSITORY}" \

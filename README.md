@@ -8,8 +8,8 @@ The source in this repository is the program the website offers for download.
 
 The website's **Download companion** menu uses these files from the [latest release](https://github.com/andrew-weber/forevermaker-companion/releases/latest):
 
-- [Windows](https://github.com/andrew-weber/forevermaker-companion/releases/latest/download/forevermaker-desktop-windows-amd64.exe) — `forevermaker-desktop-windows-amd64.exe`
-- [Linux](https://github.com/andrew-weber/forevermaker-companion/releases/latest/download/forevermaker-desktop-linux-amd64) — `forevermaker-desktop-linux-amd64`
+- [Windows](https://github.com/andrew-weber/forevermaker-companion/releases/latest/download/forevermaker-desktop-windows-amd64.zip) — `forevermaker-desktop-windows-amd64.zip`
+- [Linux](https://github.com/andrew-weber/forevermaker-companion/releases/latest/download/forevermaker-desktop-linux-amd64.zip) — `forevermaker-desktop-linux-amd64.zip`
 
 The Mac window is paused. The last published one is [v0.1.2](https://github.com/andrew-weber/forevermaker-companion/releases/download/v0.1.2/forevermaker-desktop-darwin-arm64.zip). `scripts/build-desktop-darwin.sh` still builds it on a Mac.
 
@@ -17,7 +17,9 @@ Each release also includes `SHA256SUMS`. Compare that list with the file you dow
 
 ### Windows
 
-Open the `.exe`. The window has no separate console. Windows may say the file is unrecognized, because it is not signed by Microsoft.
+Unzip it and double-click `ForeverMaker.exe`. The window has no separate console. Windows may say the file is unrecognized, because it is not signed by Microsoft.
+
+The same release also includes the bare program `forevermaker-desktop-windows-amd64.exe`. The window's update button replaces the running file with that program.
 
 ### Mac
 
@@ -25,12 +27,9 @@ The app is not notarized, so macOS asks you to confirm the first time it opens. 
 
 ### Linux
 
-The file uses the system's OpenGL and X11 libraries, so those need to be installed. Mark it executable, then run it:
+Unzip it. Inside is `ForeverMaker`, already marked executable. Double-click that file. The window uses the system's OpenGL and X11 libraries, so those need to be installed.
 
-```sh
-chmod +x forevermaker-desktop-linux-amd64
-./forevermaker-desktop-linux-amd64
-```
+The same release also includes the bare program `forevermaker-desktop-linux-amd64`. The window's update button replaces the running file with that program. A download from the browser is not marked executable, which is why the zip is the file to open.
 
 ## Use the window
 
