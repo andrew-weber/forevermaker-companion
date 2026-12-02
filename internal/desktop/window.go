@@ -175,6 +175,7 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 		widget.NewSeparator(),
 		gap(6),
 		hint,
+		richLine(VersionCaption(), theme.ColorNamePlaceHolder),
 	)))
 	view.window.Resize(fyne.NewSize(740, 780))
 
