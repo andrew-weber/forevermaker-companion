@@ -60,7 +60,7 @@ func previewAddons(leftLine, leftAction, leftTone, rightLine, rightAction, right
 	right := newAddonPod("Forever", func() {})
 	left.paint(leftLine, leftAction, leftTone)
 	right.paint(rightLine, rightAction, rightTone)
-	return card(sectionLabel("ADDONS"), container.New(pairLayout{gap: 10}, left.object, right.object))
+	return card(sectionLabel("ADDONS"), container.New(pairLayout{gap: 8}, left.object, right.object))
 }
 
 type widthLayout struct {

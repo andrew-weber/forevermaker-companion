@@ -21,7 +21,9 @@ export CGO_ENABLED=1
 export GOOS=linux
 export GOARCH="$goarch"
 
+version="${VERSION:-dev}"
+
 go build -trimpath \
-	-ldflags "-s -w" \
+	-ldflags "-s -w -X forevermaker.local/companion/internal/desktop.Version=${version}" \
 	-o "forevermaker-desktop-linux-${goarch}" \
 	./cmd/forevermaker-desktop

@@ -32,7 +32,8 @@ func (v *view) addonCard() fyne.CanvasObject {
 
 	return card(
 		sectionLabel("ADDONS"),
-		container.New(pairLayout{gap: 10}, v.classicPod.object, v.foreverPod.object),
+		gap(4),
+		container.New(pairLayout{gap: 8}, v.classicPod.object, v.foreverPod.object),
 	)
 }
 
@@ -59,7 +60,7 @@ func newAddonPod(name string, onTap func()) *addonPod {
 		button: button,
 		mark:   mark,
 		plate:  plate,
-		object: container.NewStack(plate, inset(12, body)),
+		object: container.NewStack(plate, inset(14, body)),
 	}
 }
 

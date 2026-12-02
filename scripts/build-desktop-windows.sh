@@ -10,7 +10,9 @@ export GOOS=windows
 export GOARCH=amd64
 export CC
 
+version="${VERSION:-dev}"
+
 go build -trimpath \
-	-ldflags "-s -w -H windowsgui" \
+	-ldflags "-s -w -H windowsgui -X forevermaker.local/companion/internal/desktop.Version=${version}" \
 	-o "$out" \
 	./cmd/forevermaker-desktop

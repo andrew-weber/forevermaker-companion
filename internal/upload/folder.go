@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"forevermaker.local/companion/internal/auth"
 )
@@ -105,6 +106,36 @@ func LoadWatch() (bool, error) {
 	return settings["watch"] == "on", nil
 }
 
+// SaveSynced remembers the last time a sync finished.
+func SaveSynced(at time.Time) error {
+	settings, err := readSettings()
+	if err != nil {
+		return err
+	}
+
+	settings["synced"] = at.Format(time.RFC3339)
+	return writeSettings(settings)
+}
+
+// LoadSynced reads the last sync time. A missing or unreadable time is zero.
+func LoadSynced() (time.Time, error) {
+	settings, err := readSettings()
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	if settings["synced"] == "" {
+		return time.Time{}, nil
+	}
+
+	at, err := time.Parse(time.RFC3339, settings["synced"])
+	if err != nil {
+		return time.Time{}, nil
+	}
+
+	return at, nil
+}
+
 // LoadGame reads the World of Warcraft folder from the user config directory.
 func LoadGame() (string, error) {
 	settings, err := readSettings()
@@ -196,7 +227,7 @@ func readSettings() (map[string]string, error) {
 	for _, line := range strings.Split(string(body), "\n") {
 		line = strings.TrimSpace(line)
 		key, value, ok := strings.Cut(line, "=")
-		if !ok || (key != "wow" && key != "url" && key != "watch") {
+		if !ok || (key != "wow" && key != "url" && key != "watch" && key != "synced") {
 			continue
 		}
 
@@ -227,6 +258,10 @@ func writeSettings(settings map[string]string) error {
 
 	if settings["watch"] == "on" {
 		fmt.Fprintf(&body, "watch=on\n")
+	}
+
+	if settings["synced"] != "" {
+		fmt.Fprintf(&body, "synced=%s\n", settings["synced"])
 	}
 
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)

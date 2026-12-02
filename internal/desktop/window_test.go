@@ -3,15 +3,20 @@ package desktop
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
 
 	"forevermaker.local/companion/internal/addon"
+	"forevermaker.local/companion/internal/update"
 	"forevermaker.local/companion/internal/upload"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
@@ -36,12 +41,12 @@ func TestWindowSignsInAndOut(t *testing.T) {
 	view.open = approve
 	test.Tap(view.signIn)
 	waitFor(t, func() bool {
-		return view.status.String() == "You are signed in as Drew." && accountLinkIs(view.status, "Drew", site.URL+"/profile#account") && !view.signOut.Disabled() && view.signIn.Disabled() && view.syncNow.Disabled() && !view.syncLive.Disabled() && richText(view.syncHelp) == "Choose a game folder to enable manual sync."
+		return view.status.String() == "You are signed in as Drew." && accountLinkIs(view.status, "Drew", site.URL+"/profile/@Drew") && !view.signOut.Disabled() && view.signIn.Disabled() && view.syncNow.Disabled() && !view.syncLive.Disabled() && richText(view.syncHelp) == "Choose a game folder to enable manual sync."
 	})
 
 	test.Tap(view.signOut)
 	waitFor(t, func() bool {
-		return view.status.String() == "You are not signed in." && !accountLinkIs(view.status, "Drew", site.URL+"/profile#account") && view.signOut.Disabled() && !view.signIn.Disabled() && view.syncNow.Disabled() && view.syncLive.Disabled()
+		return view.status.String() == "You are not signed in." && !accountLinkIs(view.status, "Drew", site.URL+"/profile/@Drew") && view.signOut.Disabled() && !view.signIn.Disabled() && view.syncNow.Disabled() && view.syncLive.Disabled()
 	})
 }
 
@@ -175,9 +180,57 @@ func TestWatchLineKeepsTheAddonTime(t *testing.T) {
 		t.Fatal("error")
 	}
 
-	line := updatedAddonLine(time.Date(2026, 11, 27, 13, 8, 5, 0, time.Local))
-	if line != "Updated addon at 1:08:05 PM." {
+	line := syncedLine(time.Date(2026, 11, 27, 13, 8, 5, 0, time.Local))
+	if line != "Last synced at 1:08:05 PM." {
 		t.Fatalf("line %q", line)
+	}
+
+	if !syncEvent("Wrote 6 quests. A /reload loads them.") || !syncEvent("No quests are accepted.") || !syncEvent("Westfall/Daklulim: stored 1, left out 0.") {
+		t.Fatal("sync event")
+	}
+
+	if syncEvent("Watching /games/wow") || syncEvent("the site could not be reached") {
+		t.Fatal("not a sync event")
+	}
+}
+
+func TestWindowRemembersTheLastSync(t *testing.T) {
+	t.Setenv("FOREVERMAKER_CONFIG", filepath.Join(t.TempDir(), "config"))
+	application := test.NewApp()
+	defer application.Quit()
+
+	view := newView(application, "http://127.0.0.1:9", t.TempDir(), "")
+	view.window.Show()
+	waitFor(t, func() bool {
+		return view.status.String() == "You are not signed in."
+	})
+	if view.inbox.Text != "Not synced." {
+		t.Fatalf("inbox %q", view.inbox.Text)
+	}
+
+	when := time.Date(2026, 12, 1, 9, 4, 0, 0, time.Local)
+	view.noteSynced(when)
+	if view.inbox.Text != "Last synced at 9:04:00 AM." {
+		t.Fatalf("inbox %q", view.inbox.Text)
+	}
+
+	application.Quit()
+	again := test.NewApp()
+	defer again.Quit()
+	next := newView(again, "http://127.0.0.1:9", t.TempDir(), "")
+	if next.inbox.Text != "Last synced at 9:04:00 AM." {
+		t.Fatalf("reopened %q", next.inbox.Text)
+	}
+
+	next.showWatchLine("Watching /games/wow")
+	if next.inbox.Text != "Last synced at 9:04:00 AM." {
+		t.Fatalf("watching changed the time %q", next.inbox.Text)
+	}
+
+	next.showWatchLine("Westfall/Daklulim: stored 1, left out 0.")
+	saved, err := upload.LoadSynced()
+	if err != nil || saved.IsZero() || next.inbox.Text == "Last synced at 9:04:00 AM." {
+		t.Fatalf("saved %v inbox %q err %v", saved, next.inbox.Text, err)
 	}
 }
 
@@ -301,6 +354,152 @@ func TestWindowInstallsEachAddon(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(forever, "InboxData.lua"))
 	if err != nil || string(got) != kept {
 		t.Fatalf("inbox %q err %v", got, err)
+	}
+}
+
+func TestFiveTapsEditTheWebsite(t *testing.T) {
+	t.Setenv("FOREVERMAKER_CONFIG", filepath.Join(t.TempDir(), "config"))
+	application := test.NewApp()
+	defer application.Quit()
+
+	view := newView(application, "http://127.0.0.1:3000", t.TempDir(), "")
+	view.window.Show()
+	waitFor(t, func() bool {
+		return view.status.String() == "You are not signed in."
+	})
+	opened := 0
+	view.editSite = func() { opened++ }
+	for range 4 {
+		view.onHintTap()
+	}
+
+	if opened != 0 {
+		t.Fatal("opened early")
+	}
+
+	view.onHintTap()
+	if opened != 1 {
+		t.Fatalf("opened %d", opened)
+	}
+
+	view.hintTaps = 4
+	view.hintTapAt = time.Now().Add(-3 * time.Second)
+	view.onHintTap()
+	if opened != 1 || view.hintTaps != 1 {
+		t.Fatalf("opened %d taps %d", opened, view.hintTaps)
+	}
+
+	view.running = true
+	view.hintTaps = 4
+	view.hintTapAt = time.Now()
+	view.onHintTap()
+	if opened != 1 || view.notice.Text != "Stop live sync before changing the website." {
+		t.Fatalf("opened %d notice %q", opened, view.notice.Text)
+	}
+
+	if err := view.saveOrigin("https://forevermaker.xyz"); err != nil || view.origin != "https://forevermaker.xyz" {
+		t.Fatal(err)
+	}
+
+	saved, err := upload.LoadSite()
+	if err != nil || saved != "https://forevermaker.xyz" {
+		t.Fatalf("saved %q err %v", saved, err)
+	}
+
+	if err := view.saveOrigin("http://example.com"); err == nil || view.origin != "https://forevermaker.xyz" {
+		t.Fatal("accepted a non-local http address")
+	}
+}
+
+func TestWindowUpdatesItself(t *testing.T) {
+	t.Setenv("FOREVERMAKER_CONFIG", filepath.Join(t.TempDir(), "config"))
+	binary := []byte("newer-window")
+	download := binary
+	name := "forevermaker-desktop-" + runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+
+	if runtime.GOOS == "darwin" {
+		name += ".zip"
+		var packed bytes.Buffer
+		writer := zip.NewWriter(&packed)
+		file, err := writer.Create("ForeverMaker.app/Contents/MacOS/forevermaker-desktop")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := file.Write(binary); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		download = packed.Bytes()
+	}
+
+	sum := sha256.Sum256(download)
+	line := hex.EncodeToString(sum[:]) + "  " + name + "\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tag_name": "v0.1.3",
+				"assets": []map[string]string{
+					{"name": name, "browser_download_url": "http://" + r.Host + "/file"},
+					{"name": "SHA256SUMS", "browser_download_url": "http://" + r.Host + "/sums"},
+				},
+			})
+		case "/file":
+			_, _ = w.Write(download)
+		case "/sums":
+			_, _ = w.Write([]byte(line))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	program := filepath.Join(t.TempDir(), "forevermaker-desktop")
+	if err := os.WriteFile(program, []byte("older-window"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	previousURL := update.ReleaseURL
+	previousPath := update.ProgramPath
+	previousVersion := Version
+	update.ReleaseURL = server.URL + "/latest"
+	update.ProgramPath = program
+	Version = "v0.1.2"
+	t.Cleanup(func() {
+		update.ReleaseURL = previousURL
+		update.ProgramPath = previousPath
+		Version = previousVersion
+	})
+
+	application := test.NewApp()
+	defer application.Quit()
+	view := newView(application, "https://forevermaker.xyz", t.TempDir(), "")
+	view.window.Show()
+	view.checkAppUpdate()
+	waitFor(t, func() bool {
+		return view.appUpdate.Visible() && view.appUpdate.Text == "Update to v0.1.3"
+	})
+
+	test.Tap(view.appUpdate)
+	waitFor(t, func() bool {
+		return view.notice.Text == "Updated ForeverMaker to v0.1.3. Quit and open ForeverMaker again." && !view.appUpdate.Visible()
+	})
+
+	got, err := os.ReadFile(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(got) != string(binary) {
+		t.Fatalf("program: %q", got)
 	}
 }
 
