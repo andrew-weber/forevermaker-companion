@@ -72,6 +72,6 @@ tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 
 CGO_ENABLED=1 GOOS=darwin GOARCH="$goarch" \
-	go build -trimpath -ldflags "-s -w" -o "$tmp" ./cmd/forevermaker-desktop
+	go build -trimpath -ldflags "-s -w -X forevermaker.local/companion/internal/desktop.Version=${version}" -o "$tmp" ./cmd/forevermaker-desktop
 
 package "$tmp" "$goarch"

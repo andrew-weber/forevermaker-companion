@@ -1,6 +1,8 @@
 package update
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,30 +26,42 @@ var ReleaseURL = "https://api.github.com/repos/andrew-weber/forevermaker-compani
 // Tests set it so the test program is left in place.
 var ProgramPath string
 
-// Apply downloads the latest release for this operating system and architecture
-// and replaces the running program when the release is newer.
+// Apply downloads the latest command-line release for this operating system
+// and architecture and replaces the running program when the release is newer.
 func Apply(ctx context.Context, current, goos, goarch string, stdout io.Writer) error {
-	client := &http.Client{Timeout: 2 * time.Minute}
-	body, status, err := fetch(ctx, client, ReleaseURL, true)
+	return apply(ctx, current, goos, goarch, stdout, false)
+}
+
+// ApplyDesktop downloads the latest desktop window for this operating system
+// and architecture and replaces the running window when the release is newer.
+// On Mac the release file is a zip; the window inside it is what gets installed.
+func ApplyDesktop(ctx context.Context, current, goos, goarch string, stdout io.Writer) error {
+	return apply(ctx, current, goos, goarch, stdout, true)
+}
+
+// Available reports the latest release tag and whether it is newer than current
+// for this operating system and architecture. desktop selects the window file.
+func Available(ctx context.Context, current, goos, goarch string, desktop bool) (string, bool, error) {
+	published, err := latestRelease(ctx)
+	if err != nil {
+		return "", false, err
+	}
+
+	if compare(current, published.TagName) != older {
+		return published.TagName, false, nil
+	}
+
+	if assetURL(published.Assets, releaseAsset(desktop, goos, goarch)) == "" {
+		return published.TagName, false, fmt.Errorf("this computer's release file is not in %s", published.TagName)
+	}
+
+	return published.TagName, true, nil
+}
+
+func apply(ctx context.Context, current, goos, goarch string, stdout io.Writer, desktop bool) error {
+	published, err := latestRelease(ctx)
 	if err != nil {
 		return err
-	}
-
-	if status == http.StatusNotFound {
-		return fmt.Errorf("no release is published")
-	}
-
-	if status != http.StatusOK {
-		return fmt.Errorf("the latest release could not be read")
-	}
-
-	var published release
-	if err := json.Unmarshal(body, &published); err != nil || published.TagName == "" {
-		return fmt.Errorf("the latest release could not be read")
-	}
-
-	if _, ok := parseVersion(published.TagName); !ok {
-		return fmt.Errorf("the latest release could not be read")
 	}
 
 	switch compare(current, published.TagName) {
@@ -59,13 +73,14 @@ func Apply(ctx context.Context, current, goos, goarch string, stdout io.Writer) 
 		return nil
 	}
 
-	name := assetName(goos, goarch)
+	name := releaseAsset(desktop, goos, goarch)
 	fileURL := assetURL(published.Assets, name)
 	sumsURL := assetURL(published.Assets, "SHA256SUMS")
 	if fileURL == "" || sumsURL == "" {
 		return fmt.Errorf("this computer's release file is not in %s", published.TagName)
 	}
 
+	client := &http.Client{Timeout: 2 * time.Minute}
 	payload, status, err := fetch(ctx, client, fileURL, false)
 	if err != nil {
 		return err
@@ -94,6 +109,13 @@ func Apply(ctx context.Context, current, goos, goarch string, stdout io.Writer) 
 		return fmt.Errorf("the release file did not match its checksum")
 	}
 
+	if desktop {
+		payload, err = desktopBinary(goos, payload)
+		if err != nil {
+			return err
+		}
+	}
+
 	path, err := programPath()
 	if err != nil {
 		return err
@@ -103,9 +125,41 @@ func Apply(ctx context.Context, current, goos, goarch string, stdout io.Writer) 
 		return err
 	}
 
+	if desktop {
+		fmt.Fprintf(stdout, "Updated ForeverMaker to %s.\n", published.TagName)
+		return nil
+	}
+
 	fmt.Fprintf(stdout, "Updated this program to %s.\n", published.TagName)
 
 	return nil
+}
+
+func latestRelease(ctx context.Context) (release, error) {
+	client := &http.Client{Timeout: 2 * time.Minute}
+	body, status, err := fetch(ctx, client, ReleaseURL, true)
+	if err != nil {
+		return release{}, err
+	}
+
+	if status == http.StatusNotFound {
+		return release{}, fmt.Errorf("no release is published")
+	}
+
+	if status != http.StatusOK {
+		return release{}, fmt.Errorf("the latest release could not be read")
+	}
+
+	var published release
+	if err := json.Unmarshal(body, &published); err != nil || published.TagName == "" {
+		return release{}, fmt.Errorf("the latest release could not be read")
+	}
+
+	if _, ok := parseVersion(published.TagName); !ok {
+		return release{}, fmt.Errorf("the latest release could not be read")
+	}
+
+	return published, nil
 }
 
 type release struct {
@@ -119,12 +173,61 @@ type asset struct {
 }
 
 func assetName(goos, goarch string) string {
-	name := "forevermaker-" + goos + "-" + goarch
-	if goos == "windows" {
+	return releaseAsset(false, goos, goarch)
+}
+
+func releaseAsset(desktop bool, goos, goarch string) string {
+	prefix := "forevermaker-"
+	if desktop {
+		prefix = "forevermaker-desktop-"
+	}
+
+	name := prefix + goos + "-" + goarch
+	switch {
+	case goos == "windows":
 		name += ".exe"
+	case desktop && goos == "darwin":
+		name += ".zip"
 	}
 
 	return name
+}
+
+func desktopBinary(goos string, payload []byte) ([]byte, error) {
+	if goos != "darwin" {
+		return payload, nil
+	}
+
+	reader, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
+	if err != nil {
+		return nil, fmt.Errorf("the Mac release could not be read")
+	}
+
+	const want = "ForeverMaker.app/Contents/MacOS/forevermaker-desktop"
+	for _, file := range reader.File {
+		if file.Name != want {
+			continue
+		}
+
+		opened, err := file.Open()
+		if err != nil {
+			return nil, fmt.Errorf("the Mac release could not be read")
+		}
+
+		binary, err := io.ReadAll(io.LimitReader(opened, 100<<20))
+		opened.Close()
+		if err != nil {
+			return nil, fmt.Errorf("the Mac release could not be read")
+		}
+
+		if len(binary) == 0 {
+			return nil, fmt.Errorf("the Mac release could not be read")
+		}
+
+		return binary, nil
+	}
+
+	return nil, fmt.Errorf("the Mac release did not include ForeverMaker")
 }
 
 func assetURL(assets []asset, name string) string {

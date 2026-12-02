@@ -1,6 +1,7 @@
 package update
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -174,6 +175,85 @@ func TestApplyRefusesABadChecksum(t *testing.T) {
 	}
 }
 
+func TestApplyDesktopReplacesTheWindow(t *testing.T) {
+	payload := []byte("newer-window")
+	dir := t.TempDir()
+	program := filepath.Join(dir, "forevermaker-desktop")
+	if err := os.WriteFile(program, []byte("older-window"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	restore := serveDesktop(t, "v0.1.3", "linux", "amd64", payload)
+	t.Cleanup(restore)
+	ProgramPath = program
+	t.Cleanup(func() { ProgramPath = "" })
+
+	latest, newer, err := Available(context.Background(), "v0.1.2", "linux", "amd64", true)
+	if err != nil || !newer || latest != "v0.1.3" {
+		t.Fatalf("available: %s newer=%v err=%v", latest, newer, err)
+	}
+
+	var output bytes.Buffer
+	if err := ApplyDesktop(context.Background(), "v0.1.2", "linux", "amd64", &output); err != nil {
+		t.Fatal(err)
+	}
+
+	if output.String() != "Updated ForeverMaker to v0.1.3.\n" {
+		t.Fatalf("output: %q", output.String())
+	}
+
+	got, err := os.ReadFile(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(got) != string(payload) {
+		t.Fatalf("program: %q", got)
+	}
+}
+
+func TestApplyDesktopInstallsTheMacApp(t *testing.T) {
+	binary := []byte("mac-window")
+	var packed bytes.Buffer
+	writer := zip.NewWriter(&packed)
+	file, err := writer.Create("ForeverMaker.app/Contents/MacOS/forevermaker-desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := file.Write(binary); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	program := filepath.Join(dir, "forevermaker-desktop")
+	if err := os.WriteFile(program, []byte("old-mac"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	restore := serveDesktop(t, "v0.1.3", "darwin", "arm64", packed.Bytes())
+	t.Cleanup(restore)
+	ProgramPath = program
+	t.Cleanup(func() { ProgramPath = "" })
+
+	if err := ApplyDesktop(context.Background(), "dev", "darwin", "arm64", ioDiscard()); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := os.ReadFile(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(got) != string(binary) {
+		t.Fatalf("program: %q", got)
+	}
+}
+
 func TestCompareVersions(t *testing.T) {
 	if compare("v0.1.0", "v0.1.0") != same {
 		t.Fatal("equal")
@@ -205,6 +285,39 @@ func serve(t *testing.T, tag, goos, goarch string, payload []byte) func() {
 				return
 			}
 
+			_ = json.NewEncoder(w).Encode(release{
+				TagName: tag,
+				Assets: []asset{
+					{Name: name, BrowserDownloadURL: serverURL(r, "/file")},
+					{Name: "SHA256SUMS", BrowserDownloadURL: serverURL(r, "/sums")},
+				},
+			})
+		case "/file":
+			_, _ = w.Write(payload)
+		case "/sums":
+			_, _ = w.Write([]byte(line))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+
+	previous := ReleaseURL
+	ReleaseURL = server.URL + "/latest"
+
+	return func() {
+		server.Close()
+		ReleaseURL = previous
+	}
+}
+
+func serveDesktop(t *testing.T, tag, goos, goarch string, payload []byte) func() {
+	t.Helper()
+	name := releaseAsset(true, goos, goarch)
+	sum := sha256.Sum256(payload)
+	line := hex.EncodeToString(sum[:]) + "  " + name + "\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
 			_ = json.NewEncoder(w).Encode(release{
 				TagName: tag,
 				Assets: []asset{

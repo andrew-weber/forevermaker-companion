@@ -119,8 +119,12 @@ jobs:
       - name: Install window compilers
         run: sudo apt-get update && sudo apt-get install -y gcc pkg-config libgl1-mesa-dev xorg-dev gcc-mingw-w64-x86-64
       - name: Build the Windows window
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: sh scripts/build-desktop-windows.sh forevermaker-desktop-windows-amd64.exe
       - name: Build the Linux window
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: sh scripts/build-desktop-linux.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -133,28 +137,15 @@ jobs:
           path: forevermaker-desktop-linux-amd64
           if-no-files-found: error
 
-  desktop-mac:
-    needs: [version, test]
-    if: needs.version.outputs.publish == 'true' && needs.test.result == 'success' && needs.version.result == 'success'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Build the Mac window
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: sh scripts/build-desktop-darwin.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: forevermaker-desktop-darwin
-          path: forevermaker-desktop-darwin-*.zip
-          if-no-files-found: error
+  # The Mac window is paused. macos-latest was cancelled while waiting for a
+  # runner ("not acquired by Runner of type hosted"), and that cancelled job
+  # blocked the release. scripts/build-desktop-darwin.sh still builds it when
+  # a Mac machine is available. Put the desktop-mac job back when we need a
+  # Mac download again.
 
   publish:
-    needs: [version, build, desktop, desktop-mac]
-    if: needs.version.outputs.publish == 'true' && needs.build.result == 'success' && needs.desktop.result == 'success' && needs.desktop-mac.result == 'success'
+    needs: [version, build, desktop]
+    if: needs.version.outputs.publish == 'true' && needs.build.result == 'success' && needs.desktop.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -170,7 +161,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          notes="Binaries for ${VERSION}. Command-line files are named forevermaker-<os>-<arch>. The windows are forevermaker-desktop-windows-amd64.exe, forevermaker-desktop-linux-amd64, and forevermaker-desktop-darwin-<arch>.zip. The Mac zip contains ForeverMaker.app. The Linux window uses the system OpenGL and X11 libraries. SHA256SUMS lists the checksums. forevermaker update replaces the command-line file. This repository is private, so these files are only available to people who can read it. The same release becomes a public download when the repository is made public."
+          notes="Binaries for ${VERSION}. Command-line files are named forevermaker-<os>-<arch>. The windows are forevermaker-desktop-windows-amd64.exe and forevermaker-desktop-linux-amd64. The Mac window is paused. The Linux window uses the system OpenGL and X11 libraries. The Windows window draws with Direct3D included in the program, including when the computer has no graphics driver. SHA256SUMS lists the checksums. The window's Update button replaces that window after checking SHA256SUMS. forevermaker update does the same for the command-line file."
           if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${VERSION}" >/dev/null 2>&1; then
             gh release create "${VERSION}" dist/* \
               --repo "${GITHUB_REPOSITORY}" \

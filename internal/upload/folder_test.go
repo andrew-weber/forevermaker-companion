@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSaveGameAcceptsTheInstallAndRejectsAGameFolder(t *testing.T) {
@@ -114,5 +115,27 @@ func TestHomeDotfileMovesBesideTheSession(t *testing.T) {
 
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Fatal("home dotfile remained")
+	}
+}
+
+func TestSyncedTimeStaysWithTheOtherSettings(t *testing.T) {
+	t.Setenv("FOREVERMAKER_CONFIG", filepath.Join(t.TempDir(), "config"))
+	at := time.Date(2026, 12, 1, 9, 4, 0, 0, time.Local)
+	if err := SaveSynced(at); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SaveWatch(true); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := LoadSynced()
+	if err != nil || !got.Equal(at) {
+		t.Fatalf("synced %v err %v", got, err)
+	}
+
+	on, err := LoadWatch()
+	if err != nil || !on {
+		t.Fatalf("watch %v err %v", on, err)
 	}
 }

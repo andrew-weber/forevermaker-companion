@@ -6,10 +6,12 @@ import (
 	"errors"
 	"image/color"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
 	"forevermaker.local/companion/internal/auth"
+	"forevermaker.local/companion/internal/update"
 	"forevermaker.local/companion/internal/upload"
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
@@ -22,6 +24,10 @@ import (
 
 // Run opens the sign-in window and leaves the process in the tray.
 func Run() error {
+	if err := prepareWindowGraphics(); err != nil {
+		return err
+	}
+
 	dir, err := auth.ConfigDir()
 	if err != nil {
 		return err
@@ -34,6 +40,7 @@ func Run() error {
 
 	application := app.NewWithID("xyz.forevermaker.companion")
 	view := newView(application, origin, dir, "")
+	go view.checkAppUpdate()
 	view.window.ShowAndRun()
 
 	return nil
@@ -59,6 +66,7 @@ type view struct {
 	classicPod    *addonPod
 	foreverPod    *addonPod
 	startup       *widget.Check
+	appUpdate     *widget.Button
 	origin        string
 	dir           string
 	startupRoot   string
@@ -67,6 +75,9 @@ type view struct {
 	running       bool
 	installing    bool
 	addonGen      int
+	hintTaps      int
+	hintTapAt     time.Time
+	editSite      func()
 	open          auth.Opener
 	pick          func() (string, error)
 	account       Account
@@ -79,6 +90,10 @@ type view struct {
 
 func newView(application fyne.App, origin, dir, startupRoot string) *view {
 	application.Settings().SetTheme(newLook())
+	inboxText := "Not synced."
+	if at, err := upload.LoadSynced(); err == nil && !at.IsZero() {
+		inboxText = syncedLine(at)
+	}
 	view := &view{
 		origin:      origin,
 		dir:         dir,
@@ -86,9 +101,10 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 		status:      richLine("Checking the saved sign-in.", theme.ColorNameForeground),
 		folderName:  widget.NewLabelWithStyle("No folder chosen.", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		folderLabel: widget.NewLabel("Choose the folder that contains _classic_era_ or _forever_."),
-		inbox:       widget.NewLabel("No addon update yet."),
+		inbox:       widget.NewLabel(inboxText),
 		notice:      widget.NewLabel(""),
 	}
+	view.editSite = view.showSiteDialog
 	view.folderName.Wrapping = fyne.TextWrapOff
 	view.inbox.Wrapping = fyne.TextWrapOff
 	view.folderLabel.Wrapping = fyne.TextWrapWord
@@ -102,6 +118,9 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 	view.signIn.Importance = widget.HighImportance
 	view.syncLive.Importance = widget.HighImportance
 	view.startup = widget.NewCheck("Start when I sign in", nil)
+	view.appUpdate = widget.NewButton("Update ForeverMaker", view.onAppUpdate)
+	view.appUpdate.Importance = widget.HighImportance
+	view.appUpdate.Hide()
 	view.signIn.Disable()
 	view.signOut.Disable()
 	view.syncNow.Disable()
@@ -119,7 +138,7 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 	view.syncHelp = richLine("", theme.ColorNamePlaceHolder)
 	view.syncHelp.Hide()
 	view.notice.Hide()
-	hint := richLine("Closing this window leaves ForeverMaker in the tray.", theme.ColorNamePlaceHolder)
+	hint := newTapLine("Closing this window leaves ForeverMaker in the tray.", view.onHintTap)
 	hint.Hide()
 
 	view.window = application.NewWindow("ForeverMaker")
@@ -139,8 +158,8 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 				container.NewVBox(sectionLabel("GAME"), view.folderName),
 				view.choose,
 			),
-			gap(8),
-			pathBox(view.folderLabel),
+			gap(4),
+			insetH(8, pathBox(view.folderLabel)),
 		),
 		gap(10),
 		card(
@@ -155,6 +174,7 @@ func newView(application fyne.App, origin, dir, startupRoot string) *view {
 		gap(12),
 		view.notice,
 		view.startup,
+		view.appUpdate,
 		gap(10),
 		widget.NewSeparator(),
 		gap(6),
@@ -320,6 +340,7 @@ func (v *view) onSync() {
 				v.setNotice(err.Error())
 			} else {
 				v.readSyncLines(output.String())
+				v.noteSynced(time.Now())
 			}
 
 			v.setControls()
@@ -633,6 +654,10 @@ func inset(pad float32, object fyne.CanvasObject) fyne.CanvasObject {
 	return container.New(insetLayout{pad: pad}, object)
 }
 
+func insetH(pad float32, object fyne.CanvasObject) fyne.CanvasObject {
+	return container.New(insetHLayout{pad: pad}, object)
+}
+
 func sideBySide(left, right fyne.CanvasObject) fyne.CanvasObject {
 	return container.New(sideRowLayout{}, left, right)
 }
@@ -657,6 +682,28 @@ func (l insetLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 	}
 
 	return fyne.NewSize(inner.Width+l.pad*2, inner.Height+l.pad*2)
+}
+
+type insetHLayout struct {
+	pad float32
+}
+
+func (l insetHLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	if len(objects) == 0 {
+		return
+	}
+
+	objects[0].Move(fyne.NewPos(l.pad, 0))
+	objects[0].Resize(fyne.NewSize(size.Width-l.pad*2, size.Height))
+}
+
+func (l insetHLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	inner := fyne.NewSize(0, 0)
+	if len(objects) > 0 {
+		inner = objects[0].MinSize()
+	}
+
+	return fyne.NewSize(inner.Width+l.pad*2, inner.Height)
 }
 
 type baselineRow struct{}
@@ -750,12 +797,53 @@ func filepathBase(path string) string {
 	return name
 }
 
+func (v *view) checkAppUpdate() {
+	latest, newer, err := update.Available(context.Background(), Version, runtime.GOOS, runtime.GOARCH, true)
+	if err != nil || !newer {
+		return
+	}
+
+	fyne.Do(func() {
+		v.appUpdate.SetText("Update to " + latest)
+		v.appUpdate.Show()
+	})
+}
+
+func (v *view) onAppUpdate() {
+	v.appUpdate.Disable()
+	go func() {
+		var output bytes.Buffer
+		err := update.ApplyDesktop(context.Background(), Version, runtime.GOOS, runtime.GOARCH, &output)
+		fyne.Do(func() {
+			if err != nil {
+				v.setNotice(err.Error())
+				v.appUpdate.Enable()
+				return
+			}
+
+			v.setNotice(strings.TrimSpace(output.String()) + " Quit and open ForeverMaker again.")
+			v.appUpdate.Hide()
+		})
+	}()
+}
+
 func (v *view) showWatchLine(line string) {
 	switch watchLineKind(line) {
 	case watchLineInbox:
-		v.inbox.SetText(updatedAddonLine(time.Now()))
+		v.noteSynced(time.Now())
 	case watchLineNotice:
 		v.setNotice(line)
+	default:
+		if syncEvent(line) {
+			v.noteSynced(time.Now())
+		}
+	}
+}
+
+func (v *view) noteSynced(at time.Time) {
+	v.inbox.SetText(syncedLine(at))
+	if err := upload.SaveSynced(at); err != nil {
+		v.setNotice(err.Error())
 	}
 }
 
@@ -767,10 +855,7 @@ func (v *view) readSyncLines(text string) {
 			continue
 		}
 
-		switch watchLineKind(line) {
-		case watchLineInbox:
-			v.inbox.SetText(updatedAddonLine(time.Now()))
-		case watchLineNotice:
+		if watchLineKind(line) == watchLineNotice {
 			notice = line
 		}
 	}
@@ -807,6 +892,19 @@ func watchLineKind(line string) lineKind {
 	return watchLineNotice
 }
 
-func updatedAddonLine(at time.Time) string {
-	return "Updated addon at " + at.Format("3:04:05 PM") + "."
+func syncEvent(line string) bool {
+	if watchLineKind(line) == watchLineInbox {
+		return true
+	}
+
+	switch line {
+	case "No quests are accepted.", "No character files have changed.", "No character files were found.":
+		return true
+	}
+
+	return strings.Contains(line, "stored ") && strings.Contains(line, "left out ")
+}
+
+func syncedLine(at time.Time) string {
+	return "Last synced at " + at.Format("3:04:05 PM") + "."
 }

@@ -15,21 +15,21 @@ func statusSegments(account Account, origin string) []widget.RichTextSegment {
 		return []widget.RichTextSegment{bodyText(account.Line(), false)}
 	}
 
-	page, err := accountPage(origin)
+	page, err := accountPage(origin, account.Name)
 	if err != nil {
 		return []widget.RichTextSegment{bodyText(account.Line(), false)}
 	}
 
 	return []widget.RichTextSegment{
-		bodyText("You are signed in as ", false),
+		bodyText("You are signed in as ", true),
 		&nameLink{Text: account.Name, URL: page},
 		bodyText(".", true),
 	}
 }
 
-func accountPage(origin string) (*url.URL, error) {
+func accountPage(origin, name string) (*url.URL, error) {
 	base := strings.TrimRight(strings.TrimSpace(origin), "/")
-	return url.Parse(base + "/profile#account")
+	return url.Parse(base + "/profile/@" + url.PathEscape(name))
 }
 
 func bodyText(text string, inline bool) *widget.TextSegment {
@@ -43,7 +43,7 @@ func bodyText(text string, inline bool) *widget.TextSegment {
 	}
 }
 
-// nameLink is the signed-in account name. It is bold and opens the account page.
+// nameLink is the signed-in account name. It is bold and opens that public profile.
 type nameLink struct {
 	Text string
 	URL  *url.URL
