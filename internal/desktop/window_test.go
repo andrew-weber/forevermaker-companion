@@ -3,6 +3,7 @@ package desktop
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -409,6 +411,98 @@ func TestFiveTapsEditTheWebsite(t *testing.T) {
 	if err := view.saveOrigin("http://example.com"); err == nil || view.origin != "https://forevermaker.xyz" {
 		t.Fatal("accepted a non-local http address")
 	}
+}
+
+func TestWindowRechecksUpdates(t *testing.T) {
+	t.Setenv("FOREVERMAKER_CONFIG", filepath.Join(t.TempDir(), "config"))
+	previousEvery := updateEvery
+	updateEvery = 20 * time.Millisecond
+	t.Cleanup(func() { updateEvery = previousEvery })
+
+	var mu sync.Mutex
+	addonVersion := "0.2.0"
+	appTag := "v0.1.2"
+	var addonHits atomic.Int32
+	version := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		addonHits.Add(1)
+		mu.Lock()
+		text := "## Version: " + addonVersion + "\n"
+		mu.Unlock()
+		_, _ = w.Write([]byte(text))
+	}))
+	defer version.Close()
+
+	name := "forevermaker-desktop-" + runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if runtime.GOOS == "darwin" {
+		name += ".zip"
+	}
+	release := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		tag := appTag
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": tag,
+			"assets": []map[string]string{
+				{"name": name, "browser_download_url": "http://127.0.0.1/file"},
+			},
+		})
+	}))
+	defer release.Close()
+
+	oldArchive, oldVersion := addon.ArchiveURL, addon.VersionURL
+	addon.VersionURL = version.URL
+	t.Cleanup(func() {
+		addon.ArchiveURL = oldArchive
+		addon.VersionURL = oldVersion
+	})
+	previousURL := update.ReleaseURL
+	previousVersion := Version
+	update.ReleaseURL = release.URL
+	Version = "v0.1.2"
+	t.Cleanup(func() {
+		update.ReleaseURL = previousURL
+		Version = previousVersion
+	})
+
+	install := t.TempDir()
+	if err := os.Mkdir(filepath.Join(install, "_classic_era_"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	forever := filepath.Join(install, "_forever_", "Interface", "AddOns", "ForeverMaker")
+	if err := os.MkdirAll(forever, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(forever, "ForeverMaker.toc"), []byte("## Version: 0.2.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	application := test.NewApp()
+	ctx, stop := context.WithCancel(context.Background())
+	defer func() {
+		stop()
+		application.Quit()
+	}()
+	view := newView(application, "http://127.0.0.1:9", t.TempDir(), "")
+	view.window.Show()
+	view.folder = install
+	view.showFolder()
+	waitFor(t, func() bool {
+		return view.foreverStatus.Text == "Up to date, 0.2.0." && !view.appUpdate.Visible() && addonHits.Load() >= 1
+	})
+
+	mu.Lock()
+	addonVersion = "0.2.1"
+	appTag = "v0.1.3"
+	mu.Unlock()
+	go view.watchUpdates(ctx)
+	waitFor(t, func() bool {
+		return view.appUpdate.Visible() && view.appUpdate.Text == "Update to v0.1.3" &&
+			view.foreverStatus.Text == "Installed 0.2.0. Latest is 0.2.1." &&
+			addonHits.Load() >= 3
+	})
 }
 
 func TestWindowUpdatesItself(t *testing.T) {
