@@ -36,11 +36,16 @@ func Run() error {
 
 	application := app.NewWithID("xyz.forevermaker.companion")
 	view := newView(application, origin, dir, "")
-	go view.checkAppUpdate()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go view.watchUpdates(ctx)
 	view.window.ShowAndRun()
 
 	return nil
 }
+
+// updateEvery is how often the open window reads the companion release and the addon version.
+var updateEvery = 30 * time.Second
 
 type view struct {
 	window        fyne.Window
@@ -792,6 +797,25 @@ func filepathBase(path string) string {
 	}
 
 	return name
+}
+
+func (v *view) watchUpdates(ctx context.Context) {
+	v.pollUpdates()
+	ticker := time.NewTicker(updateEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			v.pollUpdates()
+		}
+	}
+}
+
+func (v *view) pollUpdates() {
+	v.checkAppUpdate()
+	fyne.Do(v.refreshAddons)
 }
 
 func (v *view) checkAppUpdate() {

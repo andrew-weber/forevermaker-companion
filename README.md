@@ -83,7 +83,7 @@ forevermaker update
 
 `forevermaker update` downloads the latest release for this computer, checks it against `SHA256SUMS`, and replaces the command-line program you ran.
 
-The desktop window checks the same release when it opens. When a newer window is published, **Update to** that version downloads it, checks `SHA256SUMS`, and replaces the window you are running. Quit and open ForeverMaker again to use it. The website's Download companion links always use the latest release, so a new release is what both the site and the window offer.
+The desktop window checks the companion release and the addon version when it opens, then again every 30 seconds. When a newer window is published, **Update to** that version downloads it, checks `SHA256SUMS`, and replaces the window you are running. Quit and open ForeverMaker again to use it. A newer addon shows **Update the add-on**. The website's Download companion links always use the latest release, so a new release is what both the site and the window offer.
 
 `forevermaker --version` prints the release tag, such as `v0.1.2`. A build from source prints `dev`.
 
